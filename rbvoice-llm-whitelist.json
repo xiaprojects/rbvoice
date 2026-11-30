@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "endpoints": {
+    "/getSituation": [
+      "GPSFixQuality", "GPSSatellites", "GPSHorizontalAccuracy", "GPSLatitude", "GPSLongitude",
+      "GPSAltitudeMSL", "GPSGroundSpeed", "GPSTrueCourse", "GPSVerticalSpeed", "GPSTime",
+      "AHRSMagHeading", "AHRSPitch", "AHRSRoll", "AHRSSlipSkid", "AHRSTurnRate",
+      "AHRSGLoad", "AHRSGLoadMin", "AHRSGLoadMax",
+      "BaroSourceType", "BaroPressureAltitude", "BaroVerticalSpeed", "BaroTemperature"
+    ],
+    "/getEMS": [
+      "enginerpm", "oiltemperature", "oilpressure",
+      "cht1", "cht2", "cht3", "cht4", "egt1", "egt2", "egt3", "egt4",
+      "fuelremaining", "fuel", "fuel1", "fuel2", "fuelpressure", "manifoldpressure",
+      "batteryvoltage", "alternatorout", "amps", "coolanttemperature", "outsidetemperature"
+    ],
+    "/radio": ["FrequencyActive", "FrequencyStandby", "LabelActive", "LabelStandby"],
+    "/getTraffic": ["Tail", "Icao_addr", "Lat", "Lng", "Alt", "Speed", "Track", "OnGround", "Position_valid"]
+  },
+  "max_radios": 1,
+  "max_traffic": 20,
+  "airfields": {
+    "max": 5,
+    "fields": ["name", "icao_code", "gps_code", "local_code", "ident", "Lat", "Lon", "Ele", "freq"]
+  }
+}

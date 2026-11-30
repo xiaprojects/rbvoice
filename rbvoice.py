@@ -11,32 +11,13 @@ import requests
 import math
 from datetime import datetime
 from vosk import Model, KaldiRecognizer, SetLogLevel
-from assistant import handle_utterance,SessionContext,CONFIG,ctx,SPELLING_ALPHABET
+from assistant import route_utterance,SessionContext,CONFIG,ctx,SPELLING_ALPHABET
 from bridge import BridgeFloat, VoiceControl
+from recording import Recorder, write_durable
+from rbllm_client import RbLlmClient, LlmWorker, load_whitelist, should_ask, fallback_reply, beep_pcm
 import traceback
 import struct
 from array import array
-
-def read_arecord_output():
-    """Thread to read arecord raw data and put in queue"""
-    global arecordproc
-    global stoprecording
-    global dataqueue
-    try:
-        while not stoprecording.is_set():
-            chunk = arecordproc.stdout.read(4096)
-            if chunk:
-                dataqueue.put(chunk)
-            else:
-                print("no chunk")
-                break
-    except:
-        print(traceback.format_exc())  
-        pass
-    finally:
-        print("Recording stopped")
-import select
-
 
 def create_wav_header(sample_rate, num_samples=0, channels=1, bits_per_sample=16):
     """
@@ -75,9 +56,7 @@ def create_wav_header(sample_rate, num_samples=0, channels=1, bits_per_sample=16
 def wave_save_file(wavfile, pcm_data, hz):
     """Save raw PCM to WAV: prepends correct header with sizes."""
     header = create_wav_header(hz, num_samples=len(pcm_data)//2)  # //2 for 16-bit samples
-    with open(wavfile, 'wb') as f:
-        f.write(header)
-        f.write(pcm_data)
+    write_durable(wavfile, [header, pcm_data])
     print(f"Saved {wavfile} ({len(pcm_data)} bytes, {hz}Hz)")
     
     subprocess.Popen(
@@ -201,9 +180,6 @@ def rms16le(pcm_bytes: bytes) -> float:
     s += float(v) * float(v)
   return math.sqrt(s / n)
 
-arecordproc = None
-stoprecording = None
-dataqueue = None
 piper_proc = None
 piper_out_queue = None
 piper_lock = None
@@ -294,6 +270,15 @@ def speak(reply: str, timestamp: str, SAMPLE_RATE_PLAY: int, DEV: str, RECORDING
     wave_save_file(wavfile, bytes(full_audio_bytes), SAMPLE_RATE_PLAY)
 
 
+def play_pcm(pcm: bytes, SAMPLE_RATE_PLAY: int, DEV: str):
+    """Play raw S16LE mono audio through pipe-play.sh, as speak() does; never raises."""
+    try:
+        playproc = subprocess.Popen(['pipe-play.sh', DEV, f"{SAMPLE_RATE_PLAY}"], stdin=subprocess.PIPE)
+        playproc.communicate(pcm, timeout=5)
+    except Exception:
+        print(traceback.format_exc())
+
+
 def startPiper(args):
     global piper_proc, piper_out_queue, piper_lock
 
@@ -376,10 +361,6 @@ def voiceEvent(event: str, input: str, output: str, state: int, config, ctx):
         pass
 
 def startVR():
-    global arecordproc
-    global stoprecording
-    global dataqueue
-
     parser = argparse.ArgumentParser()
     parser.add_argument('--server',  required=True, help='Url server')
     parser.add_argument('--cases',  required=True, help='Language Cases')
@@ -394,6 +375,14 @@ def startVR():
                         help='Seconds to start speaking after a trigger (push to talk)')
     parser.add_argument('--rb-dir', default='/boot/firmware/rb',
                         help='Folder with aircraft rules, db.airfields.json, db.frequencies.json and noise.prof')
+    parser.add_argument('--llm-url', default='',
+                        help='rb-llm address, such as http://rb-llm.local:8091 or http://127.0.0.1:8091 (empty: no LLM)')
+    parser.add_argument('--llm-mode', choices=['off', 'ask'], default='off',
+                        help='ask: what the keywords are not sure about goes to rb-llm /v1/ask')
+    parser.add_argument('--llm-deadline', type=float, default=30.0,
+                        help='Seconds to wait for an rb-llm answer (at most 30)')
+    parser.add_argument('--llm-whitelist', default=None,
+                        help='RB-01 values rb-llm may see (default <rb-dir>/rbvoice-llm-whitelist.json)')
     args = parser.parse_args()
 
     DEV = args.dev
@@ -406,9 +395,8 @@ def startVR():
     RBDIR = args.rb_dir
     TRAILLEN = 50
     THRESHOLD = args.threshold
-    
-    dataqueue = queue.Queue()
-    stoprecording = threading.Event()
+    # After the RB speaks, audio this much later is dropped too (playback latency, Bluetooth)
+    ECHO_GUARD_S = 0.3
 
     print("Piper starting...")
     piper_proc = startPiper(args)
@@ -428,6 +416,18 @@ def startVR():
 
     CONFIG["base_url"] = args.server
     CONFIG["rules_path"] = os.path.join(args.rb_dir, "rbvoice-aircraft-rules.json")
+
+    # rb-llm is optional: rbvoice never waits for it, a background thread follows its health
+    llm = None
+    llm_worker = None
+    if args.llm_mode != 'off' and args.llm_url:
+        whitelist = load_whitelist(args.llm_whitelist or os.path.join(args.rb_dir, "rbvoice-llm-whitelist.json"))
+        llm = RbLlmClient(args.llm_url, CONFIG["language"], args.server, args.rb_dir, args.llm_deadline,
+                          whitelist, CONFIG["rules_path"])
+        llm.start()
+        llm_worker = LlmWorker(llm)
+        print(f"rb-llm {args.llm_mode} mode at {args.llm_url}, deadline {llm.deadline_ms} ms")
+    beep = beep_pcm(SAMPLE_RATE_PLAY)
 
 
 
@@ -453,18 +453,48 @@ def startVR():
     if not control.wake_word_enabled:
         print("Wake word disabled: listening only after a trigger")
 
+    def save_history():
+        write_durable(historyFile, json.dumps(history).encode("utf-8"), atomic=True)
+
+    # One capture process for the whole session: restarting it per utterance lost the
+    # start of the next one
+    recorder = Recorder(['pipe-rec.sh', DEV, f"{SAMPLE_RATE_RECORDING}", os.path.join(RBDIR, "noise.prof")])
+
+    def after_playback():
+        """Drop what was captured while the RB spoke, so it does not hear itself."""
+        time.sleep(ECHO_GUARD_S)
+        recorder.discard_pending()
+
+    def deliver_llm_answers() -> bool:
+        """Log every rb-llm question that ended, and speak the one still wanted (the audio
+        captured meanwhile is dropped, so the RB does not hear itself). True when something was spoken."""
+        jobs = llm_worker.finished() if llm_worker else []
+        if not jobs:
+            return False
+        for job in jobs:
+            if job.entry is not None:
+                job.entry["llm"] = job.result.log
+        wanted = [job for job in jobs if not job.cancelled]
+        if not wanted:
+            save_history()
+            return False
+        job = wanted[-1]
+        reply = job.reply
+        voiceEvent("THINKING", job.text, "", 0, CONFIG, ctx)
+        voiceEvent("VOICE", job.text, reply, 0, CONFIG, ctx)
+        timestamp = datetime.now().strftime('%Y%m%d%H%M%S')
+        history.append({"role": "assistant", "content": reply, "timestamp": timestamp,
+                        "source": "llm" if job.result.answer else "fallback"})
+        save_history()
+        speak(reply, timestamp, SAMPLE_RATE_PLAY, DEVOUT, RECORDINGSPATH)
+        after_playback()
+        return True
+
     try:
         while True:
             rec.Reset()
+            recorder.ensure_running()
             print("Listening... speak now")
-            aparameters = [
-                'pipe-rec.sh',DEV,f"{SAMPLE_RATE_RECORDING}",os.path.join(RBDIR, "noise.prof")
-            ]
-            arecordproc = subprocess.Popen(aparameters, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,bufsize=0, universal_newlines=False)
-            stoprecording.clear()
-            readerthread = threading.Thread(target=read_arecord_output, daemon=True)
-            readerthread.start()
-            print(f"{aparameters}")
 
             wavInput = b''
             lastSample = None
@@ -474,10 +504,18 @@ def startVR():
 
             while True:
                 try:
-                    data = dataqueue.get(timeout=1.0)
+                    # An rb-llm answer is spoken between utterances, never over the pilot
+                    if waitingForSilence == 0 and deliver_llm_answers():
+                        break
+                    data = recorder.get(timeout=1.0)
                     # Without the wake word, audio is heard only in a trigger window
                     # (an utterance already started is heard to its end)
-                    if not control.poll(waitingForSilence > 0) and waitingForSilence == 0:
+                    listening = control.poll(waitingForSilence > 0)
+                    # Push to talk drops a pending rb-llm answer: the pilot moved on
+                    if control.triggered and llm_worker is not None and llm_worker.pending:
+                        llm_worker.cancel()
+                        voiceEvent("THINKING", "", "", 0, CONFIG, ctx)
+                    if not listening and waitingForSilence == 0:
                         lastSample = data
                         continue
                     level = rms16le(data)
@@ -509,10 +547,6 @@ def startVR():
                         if text:
                             print(f'Recognized: {text}')
                             rec.Reset()
-                            stoprecording.set()
-                            arecordproc.terminate()
-                            arecordproc.wait(timeout=2)
-                            readerthread.join(timeout=2)
 
                             timestamp = datetime.now().strftime('%Y%m%d%H%M%S')
                             wavfile = f'{RECORDINGSPATH}/vrin_{timestamp}.wav'
@@ -526,21 +560,38 @@ def startVR():
                             # After a trigger the pilot need not say a wake word
                             triggered = control.triggered
                             control.end_trigger()
-                            reply = handle_utterance(text, ctx, CONFIG, require_wake_word=not triggered)
-                            #reply = ""
+                            session = dict(ctx.Context)
+                            reply, nlu = route_utterance(text, ctx, CONFIG, require_wake_word=not triggered)
+                            # Every matcher score, logged with the utterance (docs/llm-integration.md)
+                            history[-1]["nlu"] = nlu
+                            print(f"NLU {nlu['route']} llm_candidate={nlu['llm_candidate']} {nlu['match']}")
+                            # A new utterance for the RB drops a pending rb-llm answer (radio talk does not)
+                            if nlu["route"] != "silent" and llm_worker is not None and llm_worker.pending:
+                                llm_worker.cancel()
+                            if should_ask(nlu, llm):
+                                # Not sure: rb-llm answers. Beep, keep listening, speak the answer when it comes
+                                llm_worker.submit(text, nlu, session, history, fallback_reply(nlu, reply, CONFIG),
+                                                  entry=history[-1])
+                                nlu["route"] = "llm"
+                                # The keyword guess was not trusted: follow-ups keep the previous topic
+                                ctx.Context["last_component"] = session.get("last_component", "")
+                                ctx.Context["last_parameter"] = session.get("last_parameter", "")
+                                print(f'rb-llm asked: {text}')
+                                voiceEvent("THINKING", text, "", 1, CONFIG, ctx)
+                                play_pcm(beep, SAMPLE_RATE_PLAY, DEVOUT)
+                                after_playback()
+                                save_history()
+                                break
                             print(f'Reply: {reply}')
-                            
-                            #if(reply == False or reply == ""):
-                            #    reply = ollama_generate(text,ctx.Context,history)
                             if(reply and reply != ""):
                                 voiceEvent("VOICE",text,reply,0, CONFIG,ctx)
                                 timestamp = datetime.now().strftime('%Y%m%d%H%M%S')
                                 history.append({"role": "assistant", "content": reply,"timestamp":timestamp})                                
                                 speak(reply,timestamp,SAMPLE_RATE_PLAY, DEVOUT, RECORDINGSPATH)
+                                after_playback()
                             else:
                                 voiceEvent("VOICE",text,"",0, CONFIG,ctx)
-                            with open(historyFile, 'wb') as f:
-                                f.write(json.dumps(history).encode("utf-8"))
+                            save_history()
                             break
 
                         else:
@@ -553,29 +604,22 @@ def startVR():
                 except queue.Empty:
                     # Brief sleep/yield if empty
                     time.sleep(0.001)
-                    if arecordproc.poll() is not None:
-                        print("No speech detected, retrying...")
-                        stoprecording.set()
-                        arecordproc.terminate()
-                        arecordproc.wait()
+                    if not recorder.alive():
+                        print("Recording ended, restarting...")
                         break
                 except Exception as e:
                     print(traceback.format_exc())
-                    stoprecording.set()
+                    # Start from a clean capture
+                    recorder.stop()
                     break
-            #while not dataqueue.empty():
-            #    dataqueue.get()
     except KeyboardInterrupt:
         print("\nInterrupted")
     except Exception as e:
         print(traceback.format_exc())        
     finally:
-        stoprecording.set()
         if bridge is not None:
             bridge.stop()
-        if arecordproc:
-            arecordproc.terminate()
-            arecordproc.wait()
+        recorder.stop()
         # Stop Piper process
         if piper_proc is not None:
             piper_proc.terminate()

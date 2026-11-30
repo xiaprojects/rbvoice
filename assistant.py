@@ -313,10 +313,17 @@ def detect_incontext(text: str, context: Dict[str, str], skip_words: List[str]) 
 
 
 def detect_action(text: str, actions_cfg: Dict[str, List[str]], default_action: str, skip_words: List[str]) -> Tuple[str, str]:
+    action, text, score, phrase = detect_action_scored(text, actions_cfg, default_action, skip_words)
+    return action, text
+
+
+def detect_action_scored(text: str, actions_cfg: Dict[str, List[str]], default_action: str,
+                         skip_words: List[str]) -> Tuple[str, str, float, str]:
+    """detect_action, plus the score and trigger that chose the action (0 and "" for the default)."""
     text_clean = remove_skip_words(text, skip_words)
     print(f"Y {text_clean}")
     if not text_clean:
-        return default_action, text
+        return default_action, text, 0.0, ""
     print(f"U {text_clean}")
     candidates = []
     for action, triggers in actions_cfg.items():
@@ -326,12 +333,12 @@ def detect_action(text: str, actions_cfg: Dict[str, List[str]], default_action: 
             if ratio > 0.6:
                 candidates.append((ratio, action, trig))
     if not candidates:
-        return default_action, text_clean
+        return default_action, text_clean, 0.0, ""
     best_score, best_action, best_phrase = max(candidates, key=lambda x: x[0])
     if best_score > 0.6:
         print(f"Y {text_clean},{best_phrase},{best_score}")
-        return best_action, remove_matched_phrase(text_clean, best_phrase)
-    return default_action, text_clean
+        return best_action, remove_matched_phrase(text_clean, best_phrase), best_score, best_phrase
+    return default_action, text_clean, 0.0, ""
 
 def detect_component(text: str, components_cfg: Dict[str, Any], skip_words: List[str]) -> Tuple[Optional[str], Optional[str], str]:
     text_clean = remove_skip_words(text, skip_words)
@@ -960,19 +967,90 @@ class ValueHelper:
             return values_dict
 
 
+# Version of the "nlu" object logged with each pilot utterance (vr_<ts>.json, voicetest.py --json)
+NLU_VERSION = 1
+# A keyword match below this score is not sure enough to skip the LLM. Exact and prefix matches score
+# 1.2; the lowest rbvoice-test phrase is "visualizza acca esse i" at 0.75. Provisional: retune it
+# from the "nlu" scores of field recordings (docs/llm-integration.md).
+LLM_CONFIDENT = 0.7
+# This many words left unexplained by the match make it unsure ("che tempo fa domani" -> autopilot)
+LLM_LEFTOVER_MAX = 2
+# Components whose GET takes a name or code from the leftover words ("trova aeroporto perugia")
+ARGUMENT_COMPONENTS = ("airfields",)
+# Actions the LLM never takes over: /v1/ask only answers, and a spoken reply could sound like it acted
+LLM_FORBIDDEN_ACTIONS = ("SET", "DEL")
+
+
 def handle_utterance(raw_text: str, ctx: SessionContext, config: Dict[str, Any],
                      require_wake_word: bool = True) -> str:
   """
   The reply to one utterance, "" to stay silent. require_wake_word is False for an utterance heard
   after a trigger (push to talk): a wake word is then optional, and still names the display.
   """
+  return route_utterance(raw_text, ctx, config, require_wake_word)[0]
+
+
+# A word of the utterance is explained by a keyword word at least this similar (difflib ratio)
+LEFTOVER_WORD_MIN = 0.8
+
+
+def leftover_words(text: str, component: str, parameter: str, action_phrase: str,
+                   config: Dict[str, Any]) -> List[str]:
+  """The words of text (after the wake word, skip words removed) that neither the action trigger
+  nor a keyword of the matched parameter explains. The matcher scores a keyword found anywhere in
+  the sentence, and detect_action always removes a word: in "che tempo fa domani" the autopilot
+  keyword "tempo" scores 1.2, the action matcher eats "domani", and "fa domani" is left over."""
+  keyword_words = {w for kw, p in config['components'].get(component, {}).get('keywords', {}).items()
+                   if p == parameter for w in kw.split()} | set(action_phrase.split())
+  return [w for w in normalize_text(text).split()
+          if not any(difflib.SequenceMatcher(None, w, k).ratio() >= LEFTOVER_WORD_MIN for k in keyword_words)]
+
+
+def llm_candidate(nlu: Dict[str, Any]) -> bool:
+  """Whether an utterance may go to the LLM: addressed to the RB, not a SET/DEL, and not a sure match."""
+  if nlu["route"] == "silent" or nlu["action"]["value"] in LLM_FORBIDDEN_ACTIONS:
+    return False
+  match = nlu["match"]
+  unexplained = len(match["leftover"]) >= LLM_LEFTOVER_MAX and match["component"] not in ARGUMENT_COMPONENTS
+  return not match["parameter"] or match["from_context"] or match["score"] < LLM_CONFIDENT or unexplained
+
+
+def route_utterance(raw_text: str, ctx: SessionContext, config: Dict[str, Any],
+                    require_wake_word: bool = True) -> Tuple[str, Dict[str, Any]]:
+  """
+  handle_utterance(), plus the "nlu" object: every score the matcher computed and the route taken.
+  route is "silent" (not for the RB), "internal" (answered), "didnotget" (nothing matched) or
+  "error" (a handler raised, or replied nothing). llm_candidate says whether the LLM may answer it.
+  """
+  nlu: Dict[str, Any] = {
+    "version": NLU_VERSION,
+    "aliases": "", "skip": "",
+    "wake": {"word": None, "score": 0.0, "triggered": not require_wake_word},
+    "action": {"value": None, "phrase": "", "score": 0.0},
+    "match": {"component": None, "parameter": None, "score": 0.0, "from_context": False, "leftover": []},
+    "scores": {},
+    "runner_up": None,
+    "route": "silent",
+    "llm_candidate": False,
+  }
+  reply = _route(raw_text, ctx, config, require_wake_word, nlu)
+  if nlu["route"] == "internal" and not reply:
+    nlu["route"] = "error"
+  nlu["llm_candidate"] = llm_candidate(nlu)
+  return reply, nlu
+
+
+def _route(raw_text: str, ctx: SessionContext, config: Dict[str, Any],
+           require_wake_word: bool, nlu: Dict[str, Any]) -> str:
   try:
     if raw_text == None or raw_text == "":
         return ""
     valueHelper = ValueHelper(config)
     skip_words = config.get('skip_words', [])
     # Aliases first: spelled acronyms use skip words ("e gi ti" is EGT, "e" is a skip word)
-    text_without_skip = remove_skip_words(apply_aliases(raw_text, config.get('aliases', {})), skip_words)
+    aliased = apply_aliases(raw_text, config.get('aliases', {}))
+    text_without_skip = remove_skip_words(aliased, skip_words)
+    nlu["aliases"], nlu["skip"] = aliased, text_without_skip
 
     wwscore, wwword, text = detect_wake_word(text_without_skip,config['wake_words'])
     if wwscore < 0.1 or wwword == None or  text == None:
@@ -981,36 +1059,51 @@ def handle_utterance(raw_text: str, ctx: SessionContext, config: Dict[str, Any],
             return ""
         # Triggered without a wake word: no display named, so the target "" reaches every display
         wwword, text = "", text_without_skip
+    else:
+        nlu["wake"].update(word=wwword, score=round(wwscore, 3))
+    nlu["route"] = "error"
 
 
     print(f"U {ctx.Context}")
 
-    #parameterFoundInContext,text = detect_incontext(text, ctx.Context, skip_words)
-    #if parameterFoundInContext:
-    #    return ctx.Context[parameterFoundInContext]
-
-    action, text = detect_action(text, config['actions'], config['defaults']['action'], skip_words)
+    after_wake = text
+    action, text, action_score, action_phrase = detect_action_scored(
+        text, config['actions'], config['defaults']['action'], skip_words)
+    nlu["action"].update(value=action, phrase=action_phrase, score=round(action_score, 3))
     print(f"A {text}:{action}")
     component = None
     parameter = None
     
-    #component, early_param, text = detect_component(text, config['components'], skip_words)
     best_score = 0.0
     out_text = text
+    scores = []
 
     for componentIn in config['components']:
         print(f"B {text}:{action}:{component}")
         newParameter, newText, score = detect_parameter(text, componentIn, config['components'], skip_words)
         print(f"C {text}:{action}:{componentIn}:{newParameter}:{score}>{best_score}")
+        if newParameter:
+            nlu["scores"][componentIn] = [round(score, 3), newParameter]
+            scores.append((score, componentIn, newParameter))
         if newParameter and score > best_score:
             best_score = score
             parameter = newParameter
             component = componentIn
             out_text = newText
 
+    # The best match of another component: a small margin means an ambiguous phrase
+    others = sorted((s for s in scores if s[1] != component), reverse=True)
+    if others:
+        nlu["runner_up"] = {"component": others[0][1], "parameter": others[0][2], "score": round(others[0][0], 3)}
+
     text = out_text
+    from_context = parameter is None and bool(ctx.Context["last_parameter"])
     component = component or ctx.Context["last_component"]
     parameter = parameter or ctx.Context["last_parameter"]
+    nlu["match"].update(component=component or None, parameter=parameter or None,
+                        score=round(best_score, 3), from_context=from_context,
+                        leftover=leftover_words(remove_skip_words(after_wake, skip_words), component, parameter,
+                                                action_phrase, config) if component else [])
 
     ctx.Context["last_component"] = component
     ctx.Context["last_parameter"] = parameter
@@ -1022,7 +1115,9 @@ def handle_utterance(raw_text: str, ctx: SessionContext, config: Dict[str, Any],
     print(f"{component}::{parameter}")
 
     if not component or not parameter:
+        nlu["route"] = "didnotget"
         return config['answers']['didnotget']
+    nlu["route"] = "internal"
 
     # SPECIAL HANDLERS
     if component == "autopilot":

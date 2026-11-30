@@ -28,6 +28,7 @@ install:
 	cp -f *.py $(VENV_DIR)/bin/
 	cp -f ota/voiceia.version /opt/stratux
 	test -f /boot/firmware/rb/rbvoice-aircraft-rules.json || cp -f rbvoice-aircraft-rules.json /boot/firmware/rb
+	test -f /boot/firmware/rb/rbvoice-llm-whitelist.json || cp -f rbvoice-llm-whitelist.json /boot/firmware/rb
 	test -f /boot/firmware/rb/rbvoice-cases.it.json || cp -f rbvoice-cases.it.json /boot/firmware/rb
 	test -f /boot/firmware/rb/rbvoice-cases.fr.json || cp -f rbvoice-cases.fr.json /boot/firmware/rb
 	test -f /boot/firmware/rb/rbvoice-cases.en.json || cp -f rbvoice-cases.en.json /boot/firmware/rb
@@ -37,6 +38,17 @@ install:
 	cp rbvoice.service /lib/systemd/system
 	systemctl daemon-reload
 	systemctl enable rbvoice.service
+
+# Optional: rb-llm on this same Pi (docs/llm-integration.md, Phase 5). Needs rb-llm checked out at
+# RBLLM_DIR with `make llama model` done there, and `make install` done here first. rbvoice does not
+# depend on rb-llm's units: with rb-llm down, rbvoice answers as without it.
+RBLLM_DIR ?= ../rb-llm
+install-llm-colocated:
+	$(MAKE) -C $(RBLLM_DIR) install
+	# 3 engine threads leave a core to Vosk; status comes from the local RB-01
+	sed -i 's|^THREADS=.*|THREADS=3|; s|^RBLLM_RB_URL=.*|RBLLM_RB_URL=http://127.0.0.1|' /etc/default/rb-llm
+	sed -i 's|^LLMMODE=.*|LLMMODE=ask|; s|^LLMURL=.*|LLMURL=http://127.0.0.1:8091|' $(VENV_DIR)/bin/rbvoice.sh
+	systemctl restart rb-llm-engine rb-llm rbvoice
 
 piper-model:
 	mkdir -p $(PIPER_DIR)

@@ -5,6 +5,7 @@ The phrase lists (rbvoice-test.<lang>.txt) must route as expected and get a spok
 handlers must write to the RB-01 what its HMI writes, and in every language every endpoint must
 render its reply: a template that raises leaves the pilot with silence.
 """
+import json
 import re
 import time
 
@@ -194,3 +195,82 @@ def test_display_targets(rb, lang):
         ctx.Context.update(last_component="display", last_parameter="heading")
         say(rb, f"{wake} {question}", lang, ctx)
         assert [body["target"] for body in rb.calls("PUT", "/remote/voice")] == [target], wake
+
+
+# Routing toward the LLM (docs/llm-integration.md): route_utterance() logs every matcher score in
+# its "nlu" object and says whether the LLM may answer instead of the keyword engine.
+
+def route(rb, text, lang="it", ctx=None, require_wake_word=True):
+    config = config_for(lang, rb)
+    ctx = ctx or assistant.SessionContext()
+    reply, nlu = assistant.route_utterance(text, ctx, config, require_wake_word)
+    json.dumps(nlu)  # logged in vr_<ts>.json as is
+    return reply, nlu
+
+
+@pytest.mark.parametrize("lang, spoken, expected, value", PHRASES, ids=[f"{p[0]}: {p[1]}" for p in PHRASES])
+def test_phrase_stays_internal(rb, lang, spoken, expected, value):
+    """A phrase that works today is never handed to the LLM."""
+    reply, nlu = route(rb, spoken, lang)
+    assert nlu["route"] == "internal"
+    assert not nlu["llm_candidate"], nlu["match"]
+    assert (nlu["match"]["component"], nlu["match"]["parameter"]) == expected
+
+
+@pytest.mark.parametrize("heard, why", [
+    ("computer che tempo fa domani", "the keyword 'tempo' scores 1.2, 'fa domani' stays unexplained"),
+    ("computer abbiamo abbastanza carburante per arrivare", "three words unexplained"),
+])
+def test_unsure_match_goes_to_llm(rb, heard, why):
+    reply, nlu = route(rb, heard)
+    assert nlu["llm_candidate"], why
+    assert len(nlu["match"]["leftover"]) >= assistant.LLM_LEFTOVER_MAX
+
+
+def test_no_match_goes_to_llm(rb):
+    reply, nlu = route(rb, "computer")
+    assert nlu["route"] == "didnotget" and reply == config_for("it", rb)["answers"]["didnotget"]
+    assert nlu["llm_candidate"]
+
+
+def test_follow_up_from_context_goes_to_llm(rb):
+    ctx = assistant.SessionContext()
+    route(rb, "computer dimmi la quota", ctx=ctx)
+    reply, nlu = route(rb, "computer e il secondo", ctx=ctx)
+    assert nlu["match"]["from_context"]
+    assert reply, "today's reuse of the last parameter still answers"
+    assert nlu["llm_candidate"]
+
+
+def test_set_never_goes_to_llm(rb):
+    reply, nlu = route(rb, "computer imposta qualcosa di strano")
+    assert nlu["action"]["value"] == "SET"
+    assert not nlu["llm_candidate"]
+
+
+def test_without_wake_word_nothing_goes_to_llm(rb):
+    reply, nlu = route(rb, "che tempo fa domani")
+    assert (reply, nlu["route"], nlu["llm_candidate"]) == ("", "silent", False)
+    assert rb.requests == []
+
+
+def test_after_trigger_without_wake_word(rb):
+    reply, nlu = route(rb, "che tempo fa domani", require_wake_word=False)
+    assert nlu["wake"] == {"word": None, "score": 0.0, "triggered": True}
+    assert nlu["llm_candidate"]
+
+
+def test_nlu_scores(rb):
+    reply, nlu = route(rb, "computer dimmi ci acca ti")
+    assert nlu["version"] == assistant.NLU_VERSION
+    assert (nlu["aliases"], nlu["wake"]["word"], nlu["action"]["phrase"]) == ("computer dimmi cht", "computer", "dimmi")
+    assert nlu["match"] == {"component": "ems", "parameter": "cht", "score": 1.2, "from_context": False, "leftover": []}
+    assert nlu["scores"]["ems"] == [1.2, "cht"]
+    assert nlu["runner_up"]["component"] != "ems"
+    assert nlu["runner_up"]["score"] == max(s for c, (s, p) in nlu["scores"].items() if c != "ems")
+
+
+def test_handle_utterance_is_route_reply(rb):
+    config = config_for("it", rb)
+    assert assistant.handle_utterance("computer dimmi la quota", assistant.SessionContext(), config) == \
+        assistant.route_utterance("computer dimmi la quota", assistant.SessionContext(), config)[0]

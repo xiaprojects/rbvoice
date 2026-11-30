@@ -18,6 +18,7 @@ make vosk-model VOICELANG=fr                # default it → vosk-model-<lang>-0
 make piper-model PIPER_VOICE=fr/fr_FR/mls/medium/fr_FR-mls-medium   # default: Italian "paola"
 make install-dependencies-standalone        # sox (needed for noise reduction); also -bluetooth, -android
 make install                                # copy *.sh/*.py to /opt/addons/rbvoice/bin, install + enable systemd unit
+make install-llm-colocated                  # optional, after make install: rb-llm from ../rb-llm on this Pi, LLMMODE=ask
 ```
 
 Running:
@@ -49,7 +50,7 @@ The CI vocabulary job reads each language's Vosk model from the `rbvoice.sh` blo
 Other offline checks:
 
 ```bash
-python3 -m py_compile assistant.py rbvoice.py RuleEvaluator.py vocab_check.py voicetest.py
+python3 -m py_compile *.py                 # what CI runs, with ci/*.py tests/*.py
 python3 -c "from RuleEvaluator import RuleEvaluator
 for r in RuleEvaluator.from_file('rbvoice-aircraft-rules.json').evaluate_rules({'cht1':150,'cht2':160,'cht4':200}):
     print(r.rule_name, r.probe_name, r.color.value, r.result_value)"
@@ -57,9 +58,14 @@ for r in RuleEvaluator.from_file('rbvoice-aircraft-rules.json').evaluate_rules({
 python3 vocab_check.py /opt/addons/rbvoice/vosk-models/vosk-model-it-0.22 rbvoice-cases.it.json [word ...]
 # Route the test phrases as text (needs text2num + requests only)
 python3 voicetest.py rbvoice-cases.it.json --phrases rbvoice-test.it.txt
+# Add --json <file> to any voicetest run: each utterance with its "nlu" scores, as vr_<ts>.json logs them
 # Same phrases spoken by Piper and heard by Vosk; or real recordings
 python3 voicetest.py rbvoice-cases.it.json --phrases rbvoice-test.it.txt --model <vosk model> --piper <voice.onnx> [--piper ...]
 python3 voicetest.py rbvoice-cases.it.json --model <vosk model> --wav /opt/stratux/www/playback/vrin_*.wav
+# Replay field logs through the current NLU: silent / internal / rb-llm candidates, and the logged rb-llm latency
+python3 nlu_report.py rbvoice-cases.it.json /opt/stratux/www/playback/vr_*.json [--list all] [--json <file>]
+# On the Pi, rbvoice stopped: does a co-located rb-llm slow Vosk down? (RTF, final-result delay, RSS)
+python3 colocation_bench.py <vosk model> /opt/stratux/www/playback/vrin_*.wav [--llama http://127.0.0.1:8080]
 ```
 
 `voicetest.py` runs the NLU against a closed port, so it never commands an RB-01, and reads back only the routing. It also reads the value the handler would act on: the radio frequency, or the spelled airfield code. `rbvoice-test.<lang>.txt` lines are `phrase | component | parameter [| value]`, written as a pilot says them, so the same list serves Piper and a cockpit session. Piper adds random variation to each synthesis, so results vary between runs: trust a failure that repeats across runs and voices. An Italian voice reads English loanwords with Italian sounds, so a failure on "heading" or "waypoint" is a reason to record, not to add an alias.
@@ -81,15 +87,15 @@ Then route the test phrases with `voicetest.py … --phrases` (text mode). The m
 `rbvoice.sh` is the real runtime config: language, Vosk/Piper model paths, case file, ALSA in/out devices, Bluetooth MACs, server URL and RMS `--threshold`. Language is chosen by reassigning the variables, so the **last block wins** (the blocks are French, English, Spanish, German, Italian, so Italian is active; each block's comment holds its `make vosk-model` / `make piper-model` command). It prepends its own directory to `PATH`, because `rbvoice.py` calls `pipe-rec.sh` / `pipe-play.sh` by name. To use PipeWire (Android/Waydroid), swap in `pipewire-*.sh` under those names.
 
 Per utterance:
-1. `pipe-rec.sh` (arecord at 16 kHz S16_LE mono, piped through `sox noisered` when `/boot/firmware/rb/noise.prof` exists) feeds a reader thread and a queue.
+1. `pipe-rec.sh` (arecord at 16 kHz S16_LE mono, piped through `sox noisered` when `/boot/firmware/rb/noise.prof` exists) feeds a reader thread and a queue (`recording.Recorder`). It runs for the whole session and is restarted only if it exits. It runs in its own process group, so stopping it also stops arecord. Restarting it after every utterance cut the start of the next one: on the 2026-11-28 flight, 90 of 229 recordings began mid-word.
 2. An RMS energy gate (`THRESHOLD`, with a `TRAILLEN`=50-chunk hangover) decides when audio goes to Vosk.
-3. When Vosk returns a final result, recording is torn down (it restarts on every loop). The input is saved as `vrin_<ts>.wav` and `handle_utterance()` is called.
+3. When Vosk returns a final result, the input is saved as `vrin_<ts>.wav` and `route_utterance()` is called. Audio keeps queuing meanwhile. After the RB plays anything (reply, beep, rb-llm answer), `after_playback()` waits `ECHO_GUARD_S` (0.3 s) and drops the queued audio, so the RB does not hear itself.
 4. The reply goes to a **persistent** `piper --output_raw` process (22.5 kHz). Its stdout is streamed to `pipe-play.sh`, saved as `vrout_<ts>.wav`, and the conversation is appended to `vr_<startup>.json` in `--rec`.
 5. `voiceEvent()` sends SPEAKING/VOICE status asynchronously as a PUT to the `display` component's endpoint (`/remote/voice`), so the RB display can show it.
 
 **Wake word and push to talk** (`bridge.py`, user doc in `docs/voice-control.md`). Two RB-01 bridge keys drive listening: `voice_wakeword` (1 = answer after a wake word, 0 = ignore audio unless triggered) and `voice_trigger` (1 = listen now). After the startup phrase, rbvoice posts the case file's `wake_word_enabled` (default `true`) and `voice_trigger: 0` to `/bridge/float`, then follows `/bridge/float/ws` with a stdlib WebSocket client (no new venv package). The socket says nothing on connect, so each (re)connect starts with a GET. It resends the whole map on any key's change, so `VoiceControl` treats only a 0→1 edge of `voice_trigger` as a press. A press opens a `--trigger-window` (8 s) for speech to start; the utterance in it goes to `handle_utterance(..., require_wake_word=False)`, and rbvoice writes `voice_trigger: 0` back when the window closes. The RB-01 voice page has PUSH TO TALK and WAKE WORD buttons for these keys.
 
-Each saved WAV fires `$PWD/bin/remotecopy.sh`, which depends on the service's working directory. The script is currently disabled by an early `exit 0`.
+Every WAV and the history are written with `write_durable()`, which calls fsync on the file and its folder; the history is replaced atomically. The Pi is powered off with the master switch, and on 2026-11-28 the last unsynced recording was left with 0 bytes. Each saved WAV fires `$PWD/bin/remotecopy.sh`, which depends on the service's working directory. The script is currently disabled by an early `exit 0`.
 
 **The Vosk grammar.** `buildGrammar()` in `rbvoice.py` (also used by `voicetest.py`) builds the grammar Vosk receives. It is serialized with `ensure_ascii=False`, because Vosk does not decode `\u` escapes and would drop every accented word ("velocità", "température"). A missing `db.airfields.json` only leaves the airfield names out. The grammar holds:
 - `extractCommandsFromConfig()`: `wake_words`, `skip_words`, `aliases` keys, `actions.*` triggers, every `components.*.keywords` key and the `SPELLING_ALPHABET` words;
@@ -125,6 +131,13 @@ What the Piper tests of the big model showed:
      3. Optionally call the `ValueHelper` method named in `method`.
      4. Return `reply_template.format(**values)`.
 5. Any exception is printed and returns `""`, so the failure is silent to the pilot. Check the logs.
+
+`route_utterance()` runs this pipeline and also returns an `nlu` dict, which `handle_utterance()` drops. The dict holds the wake word, action and per-component scores, the runner-up, the words the match leaves unexplained (`leftover_words`), the `route` and `llm_candidate`. `rbvoice.py` stores it in the user object of `vr_<ts>.json`, and `voicetest.py --json` writes the same objects. `llm_candidate` marks the utterances an LLM may answer: no match, a context-only follow-up, a score below `LLM_CONFIDENT`, or too many leftover words, but never SET/DEL and never without a wake word or trigger. A keyword found anywhere in the sentence scores 1.2 ("che tempo fa domani" → autopilot "tempo"), so the score alone is not confidence. The LLM integration plan is `docs/llm-integration.md`.
+
+`rbllm_client.py` is the client of rb-llm (`../rb-llm`), enabled by `--llm-mode ask --llm-url …` (`LLMMODE` / `LLMURL` in `rbvoice.sh`, default off).
+- A health thread polls `/v1/health`. `ask()` sends `POST /v1/ask` with the voice `context` and an RB-01 snapshot filtered by `rbvoice-llm-whitelist.json` (default: the fields rb-llm's `status.py` uses). It returns the text to speak, or `None` for anything that must not be spoken: refused, ungrounded, error, timeout, superseded or cancelled.
+- `LlmWorker` runs one question at a time in the background. In the audio loop, an `llm_candidate` utterance gets a beep and a `THINKING` event, and listening resumes at once. The answer, or `fallback_reply()`, is spoken between utterances. A new utterance for the RB, or push to talk, cancels the pending question (`POST /v1/cancel`).
+- `tests/conftest.py` has a fake rb-llm next to the fake RB-01. `tests/test_rbllm_contract.py` runs against the real rb-llm server when `../rb-llm` is checked out next to rbvoice.
 
 Fuzzy matching goes through `similarity_ratio` → `improved_similarity` (a symmetric partial ratio with a prefix boost). Thresholds (0.6 / 0.7 / 0.8) are scattered inline.
 
@@ -208,7 +221,7 @@ The `helper_EMS_EngineStatus` method evaluates colour-arc rules over EMS probes.
 | Path | Contents |
 |---|---|
 | `/opt/addons/rbvoice/` | venv. `bin/` holds the copied scripts (so `rbvoice.sh` can `source activate`); also `vosk-models/` and `piper-models/` |
-| `/boot/firmware/rb/` | case files, aircraft rules, `db.airfields.json`, `db.frequencies.json` (absent on older images), optional `noise.prof` (create with `CreateNoiseProfile.sh <dir>`). On the RB the web `/settings` folder is a symlink to this folder, so `/settings/db.*.json` on the server is the same data. The folder is `rbvoice.py --rb-dir` (default `/boot/firmware/rb`, set by `RBDIR` in `rbvoice.sh`); `rbvoice.py` passes the rules path to `assistant.py` as `CONFIG["rules_path"]`. |
+| `/boot/firmware/rb/` | case files, aircraft rules, `rbvoice-llm-whitelist.json`, `db.airfields.json`, `db.frequencies.json` (absent on older images), optional `noise.prof` (create with `CreateNoiseProfile.sh <dir>`). On the RB the web `/settings` folder is a symlink to this folder, so `/settings/db.*.json` on the server is the same data. The folder is `rbvoice.py --rb-dir` (default `/boot/firmware/rb`, set by `RBDIR` in `rbvoice.sh`); `rbvoice.py` passes the rules path to `assistant.py` as `CONFIG["rules_path"]`. |
 | `/opt/stratux/www/playback/` | recordings and conversation history (`--rec`) |
 
 `make install` copies the JSON configs only if they are **absent** from `/boot/firmware/rb/`. Editing the JSON in the repo does not update a device that already has them; copy them over by hand.

@@ -80,8 +80,14 @@ CASESPATH=$RBDIR/rbvoice-cases.it.json
 
 # The last language block above wins
 RECPATH=/opt/stratux/www/playback/
+
+# Optional LLM (rb-llm, docs/llm-integration.md): LLMMODE=ask sends what the keywords are not sure
+# about to rb-llm. LLMURL is a second Pi 5 (http://rb-llm.local:8091) or this one (http://127.0.0.1:8091).
+LLMMODE=off
+LLMURL=http://rb-llm.local:8091
+LLMDEADLINE=30
 # External pipe-play.sh and pipe-rec.sh
 PATH=$(dirname $0):$PATH
 
-exec python $(dirname $0)/rbvoice.py --threshold 450 --rec $RECPATH --server $SERVER --out "$DEVOUT" --dev "$DEV" --model $VOSKMODEL --piper-model $PIPERONNX --piper-json $PIPERCONF --cases $CASESPATH --rb-dir $RBDIR
+exec python $(dirname $0)/rbvoice.py --threshold 450 --rec $RECPATH --server $SERVER --out "$DEVOUT" --dev "$DEV" --model $VOSKMODEL --piper-model $PIPERONNX --piper-json $PIPERCONF --cases $CASESPATH --rb-dir $RBDIR --llm-mode $LLMMODE --llm-url $LLMURL --llm-deadline $LLMDEADLINE
 

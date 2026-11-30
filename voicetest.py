@@ -9,6 +9,8 @@ Voice test: what Vosk writes for each phrase, and where the NLU sends it.
   python3 voicetest.py <cases.json> --phrases rbvoice-test.it.txt --model <vosk model> --piper <voice.onnx> [--piper ...]
   # Recordings, such as the vrin_*.wav files that --rec saves
   python3 voicetest.py <cases.json> --model <vosk model> --wav /opt/stratux/www/playback/vrin_*.wav
+  # Any of these with --json <file>: one {"role": "user", "content", "timestamp", "nlu", "test"} object
+  # per utterance, the "nlu" object rbvoice.py logs in vr_<ts>.json, for score analysis
 
 Vosk gets the grammar rbvoice.py builds and, as in rbvoice.py, only its first final result is the
 utterance: a pause long enough to split a phrase loses the rest, and the test says so.
@@ -73,10 +75,17 @@ def read_wav(path):
 
 
 def route(config, text):
+    """The component and parameter the NLU picks, and its "nlu" object."""
     ctx = assistant.SessionContext()
     with contextlib.redirect_stdout(io.StringIO()):
-        assistant.handle_utterance(text, ctx, config)
-    return ctx.Context["last_component"], ctx.Context["last_parameter"]
+        _, nlu = assistant.route_utterance(text, ctx, config)
+    return ctx.Context["last_component"], ctx.Context["last_parameter"], nlu
+
+
+def wav_timestamp(path):
+    """The timestamp in a vrin_<ts>.wav name, as rbvoice.py logs it; "" for other names."""
+    m = re.search(r"vrin_(\d+)\.wav$", path)
+    return m.group(1) if m else ""
 
 
 def words(text):
@@ -95,10 +104,11 @@ def value_of(config, component, rewritten):
     return ""
 
 
-def report(config, texts, expected=None, spoken=None, expected_value=""):
-    """Print one test; True unless it routes, or reads a value, other than expected."""
+def report(config, texts, expected=None, spoken=None, expected_value="", records=None, source="", timestamp=""):
+    """Print one test; True unless it routes, or reads a value, other than expected.
+    Appends its vr_<ts>.json style object to records, when given."""
     heard = texts[0] if texts else ""
-    component, parameter = route(config, heard) if heard else ("", "")
+    component, parameter, nlu = route(config, heard) if heard else ("", "", None)
     rewritten = assistant.apply_aliases(heard, config.get("aliases", {}))
     value = value_of(config, component, rewritten)
     ok = expected is None or ((component, parameter) == expected and (not expected_value or value == expected_value))
@@ -111,6 +121,11 @@ def report(config, texts, expected=None, spoken=None, expected_value=""):
         print(f"       aliases:   {rewritten!r}")
     if len(texts) > 1:
         print(f"       split:     the device drops {texts[1:]!r}")
+    if records is not None:
+        records.append({"role": "user", "content": heard, "timestamp": timestamp, "nlu": nlu,
+                        "test": {"source": source, "spoken": spoken,
+                                 "expected": list(expected) + [expected_value] if expected else None,
+                                 "routed": [component, parameter, value], "ok": ok, "dropped": texts[1:]}})
     return ok
 
 
@@ -132,6 +147,7 @@ def main():
     parser.add_argument("--model", help="Vosk model directory, for --piper and --wav")
     parser.add_argument("--piper", action="append", default=[], help="Piper .onnx voice (its .onnx.json next to it)")
     parser.add_argument("--wav", nargs="+", default=[], help="16-bit mono recordings")
+    parser.add_argument("--json", help="write each utterance with its \"nlu\" scores to this file")
     parser.add_argument("--rb-dir", default="/boot/firmware/rb", help="where db.airfields.json and db.frequencies.json are")
     args = parser.parse_args()
     if not (args.phrases or args.wav) or (args.piper and not args.phrases):
@@ -152,10 +168,12 @@ def main():
         grammar = buildGrammar(config, args.rb_dir)
 
     failures = 0
+    records = [] if args.json else None
     for path in args.wav:
         print(f"== {path}")
         pcm, rate = read_wav(path)
-        report(config, transcribe(model, grammar, pcm, rate))
+        report(config, transcribe(model, grammar, pcm, rate), records=records,
+               source=path, timestamp=wav_timestamp(path))
 
     if args.phrases:
         phrases = read_phrases(args.phrases)
@@ -169,9 +187,13 @@ def main():
                     texts = transcribe(model, grammar, pcm, rate)
                 else:
                     texts = [spoken]
-                passed += report(config, texts, expected, spoken, expected_value)
+                passed += report(config, texts, expected, spoken, expected_value, records, name)
             failures += len(phrases) - passed
             print(f"{passed}/{len(phrases)} phrases route as expected ({name})\n")
+    if records is not None:
+        with open(args.json, "w", encoding="utf-8") as f:
+            json.dump(records, f, ensure_ascii=False, indent=1)
+        print(f"{len(records)} utterances written to {args.json}")
     sys.exit(1 if failures else 0)
 
 

@@ -130,3 +130,13 @@ def test_engine_rules():
     assert (results["CHTDIFF"].probe_name, results["CHTDIFF"].color.value) == ("cht4", "RED")
     # Probes with no reading are OFF
     assert results["OILAVG"].color.value == "OFF"
+
+
+def test_leftover_words():
+    config = {"components": {"autopilot": {"keywords": {"tempo": "destination", "pilota automatico": "destination",
+                                                        "waypoint": "next"}}}}
+    assert assistant.leftover_words("tempo fa domani", "autopilot", "destination", "", config) == ["fa", "domani"]
+    # Near-equal words are explained (Vosk spelling), the action trigger too
+    assert assistant.leftover_words("dimmi il pilota automatica", "autopilot", "destination", "dimmi il", config) == []
+    # Only the matched parameter's keywords explain words
+    assert assistant.leftover_words("tempo waypoint", "autopilot", "destination", "", config) == ["waypoint"]
