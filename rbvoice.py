@@ -13,6 +13,7 @@ from datetime import datetime
 from vosk import Model, KaldiRecognizer, SetLogLevel
 from assistant import route_utterance,SessionContext,CONFIG,ctx,SPELLING_ALPHABET
 from bridge import BridgeFloat, VoiceControl
+from alerts import AlertSpeaker, load_mapping, load_rule_names
 from recording import Recorder, write_durable
 from rbllm_client import RbLlmClient, LlmWorker, load_whitelist, should_ask, fallback_reply, beep_pcm
 import traceback
@@ -383,6 +384,8 @@ def startVR():
                         help='Seconds to wait for an rb-llm answer (at most 30)')
     parser.add_argument('--llm-whitelist', default=None,
                         help='RB-01 values rb-llm may see (default <rb-dir>/rbvoice-llm-whitelist.json)')
+    parser.add_argument('--alerts', choices=['on', 'off'], default='on',
+                        help='on: speak the RB-01 alerts of /alerts (docs/tts-integration.md)')
     args = parser.parse_args()
 
     DEV = args.dev
@@ -453,6 +456,16 @@ def startVR():
     if not control.wake_word_enabled:
         print("Wake word disabled: listening only after a trigger")
 
+    # Spoken alerts: the RB-01 /alerts WebSocket, spoken when nobody is talking (docs/tts-integration.md)
+    alert_speaker = None
+    alert_speech = CONFIG.get("alert_speech") or {}
+    if args.alerts == 'on' and alert_speech.get("enabled", True):
+        alert_speaker = AlertSpeaker(CONFIG["base_url"], alert_speech, load_rule_names(CONFIG["rules_path"]),
+                                     load_mapping(RBDIR, CONFIG["base_url"]))
+        alert_speaker.start()
+    # Last time the microphone heard voice, listening or not: alerts wait for it to stop
+    last_loud = 0.0
+
     def save_history():
         write_durable(historyFile, json.dumps(history).encode("utf-8"), atomic=True)
 
@@ -490,6 +503,27 @@ def startVR():
         after_playback()
         return True
 
+    def deliver_alerts() -> bool:
+        """Speak the most urgent queued alert, then drop the audio captured meanwhile. True when spoken."""
+        item = alert_speaker.next() if alert_speaker is not None else None
+        if item is None:
+            return False
+        print(f"Alert: {item.text}")
+        voiceEvent("VOICE", "", item.text, 0, CONFIG, ctx)
+        timestamp = datetime.now().strftime('%Y%m%d%H%M%S')
+        history.append({"role": "assistant", "content": item.text, "timestamp": timestamp, "source": "alert",
+                        "alert": {k: item.alert.get(k) for k in ("Id", "Type", "Title", "Tts") if k in item.alert}})
+        save_history()
+        speak(item.text, timestamp, SAMPLE_RATE_PLAY, DEVOUT, RECORDINGSPATH)
+        after_playback()
+        return True
+
+    def quiet_for_alert() -> bool:
+        """No utterance in progress, no push-to-talk window open, and no voice on the microphone
+        (radio calls and passengers included) for alert_speaker.quiet_s."""
+        return (alert_speaker is not None and alert_speaker.pending > 0 and not control.triggered
+                and time.monotonic() - last_loud >= alert_speaker.quiet_s)
+
     try:
         while True:
             rec.Reset()
@@ -504,10 +538,17 @@ def startVR():
 
             while True:
                 try:
+                    # An alert first, and only when nobody is talking (pilot, radio, passengers)
+                    if waitingForSilence == 0 and quiet_for_alert() and deliver_alerts():
+                        break
                     # An rb-llm answer is spoken between utterances, never over the pilot
                     if waitingForSilence == 0 and deliver_llm_answers():
                         break
                     data = recorder.get(timeout=1.0)
+                    # Measured even when not listening: alerts must not talk over the radio
+                    level = rms16le(data)
+                    if level > THRESHOLD:
+                        last_loud = time.monotonic()
                     # Without the wake word, audio is heard only in a trigger window
                     # (an utterance already started is heard to its end)
                     listening = control.poll(waitingForSilence > 0)
@@ -518,7 +559,6 @@ def startVR():
                     if not listening and waitingForSilence == 0:
                         lastSample = data
                         continue
-                    level = rms16le(data)
                     
                     if(level > THRESHOLD):
                         print(f"RMS={level:4.0f} SPEAKING: {waitingForSilence}")
@@ -619,6 +659,8 @@ def startVR():
     finally:
         if bridge is not None:
             bridge.stop()
+        if alert_speaker is not None:
+            alert_speaker.stop()
         recorder.stop()
         # Stop Piper process
         if piper_proc is not None:

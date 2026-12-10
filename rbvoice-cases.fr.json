@@ -1,5 +1,41 @@
 {
   "language": "fr",
+  "alert_speech": {
+    "enabled": true,
+    "max_age_s": 30,
+    "quiet_s": 1.5,
+    "rule_templates": {
+      "yellow": "Attention, {label} en arc jaune, {value}",
+      "red": "Danger, {label} en arc rouge, {value}",
+      "UNDERVOLTAGE_red": "Danger, {label}"
+    },
+    "rule_labels": {
+      "OILAVG": "température d'huile",
+      "EGTMAX": "température des gaz d'échappement",
+      "CHTMAX": "température culasse",
+      "CHTDIFF": "écart de température culasse",
+      "EGTDIFF": "écart de température d'échappement",
+      "RPMMAX": "régime moteur",
+      "BATTERY": "tension batterie",
+      "UNDERVOLTAGE": "sous-tension",
+      "CABINAIR": "qualité de l'air cabine",
+      "ICINGCARB": "givrage carburateur",
+      "ICINGAIRFRAME": "givrage cellule"
+    },
+    "types": {
+      "EVENT_TYPE_TERRAIN_WARNING": "Relief, remontez",
+      "EVENT_TYPE_TERRAIN_CAUTION": "Attention, relief devant",
+      "EVENT_TYPE_TERRAIN_UNAVAILABLE": "Alertes relief indisponibles",
+      "EVENT_TYPE_GPS_NOT_FIXED": "GPS indisponible",
+      "EVENT_TYPE_EMS_GENERIC_FAILURE": "Danger, données moteur perdues",
+      "EVENT_TYPE_CABINAIR_YELLOW": "Attention, air cabine médiocre",
+      "EVENT_TYPE_CABINAIR_RED": "Danger, air cabine malsain, aérez",
+      "EVENT_TYPE_ICINGCARB_YELLOW": "Attention, risque de givrage carburateur",
+      "EVENT_TYPE_ICINGCARB_RED": "Danger, givrage carburateur, réchauffage carburateur",
+      "EVENT_TYPE_ICINGAIRFRAME_YELLOW": "Attention, givrage cellule possible",
+      "EVENT_TYPE_ICINGAIRFRAME_RED": "Danger, givrage cellule probable"
+    }
+  },
   "display_targets": {
     "primaire": "primario",
     "secondaire": "secondario",

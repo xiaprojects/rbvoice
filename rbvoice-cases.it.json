@@ -1,5 +1,41 @@
 {
   "language": "it",
+  "alert_speech": {
+    "enabled": true,
+    "max_age_s": 30,
+    "quiet_s": 1.5,
+    "rule_templates": {
+      "yellow": "Attenzione, {label} in arco giallo, {value}",
+      "red": "Pericolo, {label} in arco rosso, {value}",
+      "UNDERVOLTAGE_red": "Pericolo, {label}"
+    },
+    "rule_labels": {
+      "OILAVG": "temperatura olio",
+      "EGTMAX": "temperatura scarichi",
+      "CHTMAX": "temperatura cilindri",
+      "CHTDIFF": "differenza temperatura cilindri",
+      "EGTDIFF": "differenza temperatura scarichi",
+      "RPMMAX": "giri motore",
+      "BATTERY": "tensione batteria",
+      "UNDERVOLTAGE": "sottotensione",
+      "CABINAIR": "qualità aria in cabina",
+      "ICINGCARB": "ghiaccio al carburatore",
+      "ICINGAIRFRAME": "ghiaccio sulla cellula"
+    },
+    "types": {
+      "EVENT_TYPE_TERRAIN_WARNING": "Terreno, cabra",
+      "EVENT_TYPE_TERRAIN_CAUTION": "Attenzione, terreno davanti",
+      "EVENT_TYPE_TERRAIN_UNAVAILABLE": "Avvisi terreno non disponibili",
+      "EVENT_TYPE_GPS_NOT_FIXED": "GPS non disponibile",
+      "EVENT_TYPE_EMS_GENERIC_FAILURE": "Pericolo, dati motore persi",
+      "EVENT_TYPE_CABINAIR_YELLOW": "Attenzione, aria in cabina scadente",
+      "EVENT_TYPE_CABINAIR_RED": "Pericolo, aria in cabina nociva, ventilare",
+      "EVENT_TYPE_ICINGCARB_YELLOW": "Attenzione, rischio ghiaccio al carburatore",
+      "EVENT_TYPE_ICINGCARB_RED": "Pericolo, ghiaccio al carburatore, inserire aria calda",
+      "EVENT_TYPE_ICINGAIRFRAME_YELLOW": "Attenzione, possibile ghiaccio sulla cellula",
+      "EVENT_TYPE_ICINGAIRFRAME_RED": "Pericolo, ghiaccio sulla cellula probabile"
+    }
+  },
   "wake_word_enabled": true,
   "wake_words": [
     "compiute",

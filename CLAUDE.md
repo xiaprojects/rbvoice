@@ -95,6 +95,13 @@ Per utterance:
 
 **Wake word and push to talk** (`bridge.py`, user doc in `docs/voice-control.md`). Two RB-01 bridge keys drive listening: `voice_wakeword` (1 = answer after a wake word, 0 = ignore audio unless triggered) and `voice_trigger` (1 = listen now). After the startup phrase, rbvoice posts the case file's `wake_word_enabled` (default `true`) and `voice_trigger: 0` to `/bridge/float`, then follows `/bridge/float/ws` with a stdlib WebSocket client (no new venv package). The socket says nothing on connect, so each (re)connect starts with a GET. It resends the whole map on any key's change, so `VoiceControl` treats only a 0→1 edge of `voice_trigger` as a press. A press opens a `--trigger-window` (8 s) for speech to start; the utterance in it goes to `handle_utterance(..., require_wake_word=False)`, and rbvoice writes `voice_trigger: 0` back when the window closes. The RB-01 voice page has PUSH TO TALK and WAKE WORD buttons for these keys.
 
+**Spoken alerts** (`alerts.py`, plan and RB-01 contract in `docs/tts-integration.md`). `AlertSpeaker` follows the RB-01 `/alerts` WebSocket (one JSON alert per new alert, nothing on connect) and queues a text per alert:
+- `Tts: ""` is silence (RB-01 switch off);
+- any other `Tts` that is not the `alertsMapping.json` `Text` of its `Type` is spoken as is;
+- the RB-01 default text, or no `Tts` key, is replaced by the case file's `alert_speech` sentence for the type, or for the engine rule in the `Title` (`"OILAVG yellow 110"`, written by roastbeef `main/ems.go`). Without either, the alert is silent.
+
+The queue speaks red first, keeps one entry per `Id`, and drops entries older than `max_age_s`. The audio loop speaks an alert only when no utterance or push-to-talk window is open and the microphone has stayed under `--threshold` for `quiet_s`. The level is measured on every chunk, even when not listening, so radio calls postpone alerts. `--alerts off` (`ALERTS` in `rbvoice.sh`) disables the feature.
+
 Every WAV and the history are written with `write_durable()`, which calls fsync on the file and its folder; the history is replaced atomically. The Pi is powered off with the master switch, and on 2026-11-28 the last unsynced recording was left with 0 bytes. Each saved WAV fires `$PWD/bin/remotecopy.sh`, which depends on the service's working directory. The script is currently disabled by an early `exit 0`.
 
 **The Vosk grammar.** `buildGrammar()` in `rbvoice.py` (also used by `voicetest.py`) builds the grammar Vosk receives. It is serialized with `ensure_ascii=False`, because Vosk does not decode `\u` escapes and would drop every accented word ("velocità", "température"). A missing `db.airfields.json` only leaves the airfield names out. The grammar holds:
@@ -177,6 +184,7 @@ Autopilot failures reply `answers.autopilotError`, not silence.
 These hold all language-specific behaviour and the API mapping:
 
 - `language` is passed to `text2num`.
+- `alert_speech` holds the spoken alert texts (`rule_templates` with `{label}` / `{value}`, `rule_labels` per alerting rule, `types` per `alertsMapping.json` Id) and the `max_age_s` / `quiet_s` timings. `tests/test_alerts.py` requires the same keys in every language and a label for every rule whose `alert` is not false. These texts are never part of the Vosk grammar.
 - `numbers.main_words` are the decimal-point words used by `parse_frequency` for radio frequencies.
 - `answers` holds localized fragments used by the handlers. These include the colour names `GREEN/YELLOW/RED/OFF` and the probe labels `cht1..egt4` used by the EMS helper.
 - `base_url` in the file is ignored, because `--server` overwrites it.

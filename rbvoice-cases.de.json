@@ -1,5 +1,41 @@
 {
   "language": "de",
+  "alert_speech": {
+    "enabled": true,
+    "max_age_s": 30,
+    "quiet_s": 1.5,
+    "rule_templates": {
+      "yellow": "Achtung, {label} gelber Bereich, {value}",
+      "red": "Gefahr, {label} roter Bereich, {value}",
+      "UNDERVOLTAGE_red": "Gefahr, {label}"
+    },
+    "rule_labels": {
+      "OILAVG": "Öltemperatur",
+      "EGTMAX": "Abgastemperatur",
+      "CHTMAX": "Zylinderkopftemperatur",
+      "CHTDIFF": "Zylinderkopf Temperaturdifferenz",
+      "EGTDIFF": "Abgas Temperaturdifferenz",
+      "RPMMAX": "Motordrehzahl",
+      "BATTERY": "Batteriespannung",
+      "UNDERVOLTAGE": "Unterspannung",
+      "CABINAIR": "Kabinenluft",
+      "ICINGCARB": "Vergaservereisung",
+      "ICINGAIRFRAME": "Zellenvereisung"
+    },
+    "types": {
+      "EVENT_TYPE_TERRAIN_WARNING": "Gelände, hochziehen",
+      "EVENT_TYPE_TERRAIN_CAUTION": "Achtung, Gelände voraus",
+      "EVENT_TYPE_TERRAIN_UNAVAILABLE": "Geländewarnung nicht verfügbar",
+      "EVENT_TYPE_GPS_NOT_FIXED": "GPS nicht verfügbar",
+      "EVENT_TYPE_EMS_GENERIC_FAILURE": "Gefahr, Motordaten verloren",
+      "EVENT_TYPE_CABINAIR_YELLOW": "Achtung, Kabinenluft schlecht",
+      "EVENT_TYPE_CABINAIR_RED": "Gefahr, Kabinenluft ungesund, lüften",
+      "EVENT_TYPE_ICINGCARB_YELLOW": "Achtung, Vergaservereisung möglich",
+      "EVENT_TYPE_ICINGCARB_RED": "Gefahr, Vergaservereisung, Vergaservorwärmung ziehen",
+      "EVENT_TYPE_ICINGAIRFRAME_YELLOW": "Achtung, Zellenvereisung möglich",
+      "EVENT_TYPE_ICINGAIRFRAME_RED": "Gefahr, Zellenvereisung wahrscheinlich"
+    }
+  },
   "display_targets": {
     "primär": "primario",
     "sekundär": "secondario",

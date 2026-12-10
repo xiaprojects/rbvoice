@@ -1,5 +1,41 @@
 {
   "language": "es",
+  "alert_speech": {
+    "enabled": true,
+    "max_age_s": 30,
+    "quiet_s": 1.5,
+    "rule_templates": {
+      "yellow": "Atención, {label} en arco amarillo, {value}",
+      "red": "Peligro, {label} en arco rojo, {value}",
+      "UNDERVOLTAGE_red": "Peligro, {label}"
+    },
+    "rule_labels": {
+      "OILAVG": "temperatura del aceite",
+      "EGTMAX": "temperatura de escape",
+      "CHTMAX": "temperatura de culata",
+      "CHTDIFF": "diferencia de temperatura de culata",
+      "EGTDIFF": "diferencia de temperatura de escape",
+      "RPMMAX": "revoluciones del motor",
+      "BATTERY": "tensión de batería",
+      "UNDERVOLTAGE": "subtensión",
+      "CABINAIR": "calidad del aire en cabina",
+      "ICINGCARB": "hielo en el carburador",
+      "ICINGAIRFRAME": "hielo en la estructura"
+    },
+    "types": {
+      "EVENT_TYPE_TERRAIN_WARNING": "Terreno, arriba",
+      "EVENT_TYPE_TERRAIN_CAUTION": "Atención, terreno delante",
+      "EVENT_TYPE_TERRAIN_UNAVAILABLE": "Alertas de terreno no disponibles",
+      "EVENT_TYPE_GPS_NOT_FIXED": "GPS no disponible",
+      "EVENT_TYPE_EMS_GENERIC_FAILURE": "Peligro, datos del motor perdidos",
+      "EVENT_TYPE_CABINAIR_YELLOW": "Atención, aire de cabina deficiente",
+      "EVENT_TYPE_CABINAIR_RED": "Peligro, aire de cabina nocivo, ventile",
+      "EVENT_TYPE_ICINGCARB_YELLOW": "Atención, riesgo de hielo en el carburador",
+      "EVENT_TYPE_ICINGCARB_RED": "Peligro, hielo en el carburador, aplique calefacción",
+      "EVENT_TYPE_ICINGAIRFRAME_YELLOW": "Atención, posible hielo en la estructura",
+      "EVENT_TYPE_ICINGAIRFRAME_RED": "Peligro, hielo en la estructura probable"
+    }
+  },
   "display_targets": {
     "primario": "primario",
     "secundario": "secondario",

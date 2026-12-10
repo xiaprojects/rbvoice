@@ -1,5 +1,41 @@
 {
   "language": "en",
+  "alert_speech": {
+    "enabled": true,
+    "max_age_s": 30,
+    "quiet_s": 1.5,
+    "rule_templates": {
+      "yellow": "Warning, {label} in yellow arc, {value}",
+      "red": "Danger, {label} in red arc, {value}",
+      "UNDERVOLTAGE_red": "Danger, {label}"
+    },
+    "rule_labels": {
+      "OILAVG": "oil temperature",
+      "EGTMAX": "exhaust temperature",
+      "CHTMAX": "cylinder head temperature",
+      "CHTDIFF": "cylinder head temperature spread",
+      "EGTDIFF": "exhaust temperature spread",
+      "RPMMAX": "engine RPM",
+      "BATTERY": "battery voltage",
+      "UNDERVOLTAGE": "undervoltage",
+      "CABINAIR": "cabin air quality",
+      "ICINGCARB": "carburettor icing",
+      "ICINGAIRFRAME": "airframe icing"
+    },
+    "types": {
+      "EVENT_TYPE_TERRAIN_WARNING": "Terrain, pull up",
+      "EVENT_TYPE_TERRAIN_CAUTION": "Caution, terrain ahead",
+      "EVENT_TYPE_TERRAIN_UNAVAILABLE": "Terrain alerts unavailable",
+      "EVENT_TYPE_GPS_NOT_FIXED": "GPS not available",
+      "EVENT_TYPE_EMS_GENERIC_FAILURE": "Danger, engine data lost",
+      "EVENT_TYPE_CABINAIR_YELLOW": "Warning, cabin air quality poor",
+      "EVENT_TYPE_CABINAIR_RED": "Danger, cabin air unhealthy, ventilate",
+      "EVENT_TYPE_ICINGCARB_YELLOW": "Warning, carburettor icing risk",
+      "EVENT_TYPE_ICINGCARB_RED": "Danger, carburettor icing, apply carb heat",
+      "EVENT_TYPE_ICINGAIRFRAME_YELLOW": "Warning, airframe icing possible",
+      "EVENT_TYPE_ICINGAIRFRAME_RED": "Danger, airframe icing likely"
+    }
+  },
   "display_targets": {
     "primary": "primario",
     "secondary": "secondario",

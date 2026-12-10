@@ -86,8 +86,10 @@ RECPATH=/opt/stratux/www/playback/
 LLMMODE=off
 LLMURL=http://rb-llm.local:8091
 LLMDEADLINE=30
+# Spoken RB-01 alerts (docs/tts-integration.md): on speaks what /alerts raises when nobody is talking
+ALERTS=on
 # External pipe-play.sh and pipe-rec.sh
 PATH=$(dirname $0):$PATH
 
-exec python $(dirname $0)/rbvoice.py --threshold 450 --rec $RECPATH --server $SERVER --out "$DEVOUT" --dev "$DEV" --model $VOSKMODEL --piper-model $PIPERONNX --piper-json $PIPERCONF --cases $CASESPATH --rb-dir $RBDIR --llm-mode $LLMMODE --llm-url $LLMURL --llm-deadline $LLMDEADLINE
+exec python $(dirname $0)/rbvoice.py --threshold 450 --rec $RECPATH --server $SERVER --out "$DEVOUT" --dev "$DEV" --model $VOSKMODEL --piper-model $PIPERONNX --piper-json $PIPERCONF --cases $CASESPATH --rb-dir $RBDIR --llm-mode $LLMMODE --llm-url $LLMURL --llm-deadline $LLMDEADLINE --alerts $ALERTS
 

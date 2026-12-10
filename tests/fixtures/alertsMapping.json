@@ -1,0 +1,366 @@
+{
+  "en-US": [
+    {
+      "Text": "Warning",
+      "Id": "EVENT_TYPE_UNKOWN_WARNING",
+      "Icon": "warning",
+      "Sound": "generic_warning"
+    },
+    {
+      "Text": "Info",
+      "Id": "EVENT_TYPE_UNKOWN_INFO",
+      "Icon": "info",
+      "Sound": "notify"
+    },
+    {
+      "Text": "Timer fired",
+      "Id": "EVENT_TYPE_TIMER",
+      "Icon": "info",
+      "Sound": "timer"
+    },
+    {
+      "Text": "Danger",
+      "Id": "EVENT_TYPE_SYSTEM_DANGER",
+      "Icon": "danger",
+      "Sound": "danger"
+    },
+    {
+      "Text": "Error on barometer",
+      "Id": "EVENT_TYPE_SYSTEM_DANGER_BAROMETER",
+      "Icon": "danger",
+      "Sound": "EVENT_TYPE_SYSTEM_DANGER_BAROMETER"
+    },
+    {
+      "Text": "Error on the SDR receiver",
+      "Id": "EVENT_TYPE_SYSTEM_DANGER_SDR",
+      "Icon": "danger",
+      "Sound": "EVENT_TYPE_SYSTEM_DANGER_SDR"
+    },
+    {
+      "Text": "EVENT_TYPE_SYSTEM_DANGER_SETTINGS",
+      "Id": "EVENT_TYPE_SYSTEM_DANGER_SETTINGS",
+      "Icon": "danger",
+      "Sound": "EVENT_TYPE_SYSTEM_DANGER_SETTINGS"
+    },
+    {
+      "Text": "System up and running",
+      "Id": "EVENT_TYPE_STARTUP_INFO",
+      "Icon": "info",
+      "Sound": "notify"
+    },
+    {
+      "Text": "Autopilot engaged",
+      "Id": "EVENT_TYPE_AUTOPILOT_ENGAGE",
+      "Icon": "info",
+      "Sound": "EVENT_TYPE_AUTOPILOT_ENGAGE"
+    },
+    {
+      "Text": "Autopilot disengaged",
+      "Id": "EVENT_TYPE_AUTOPILOT_DISENGAGE",
+      "Icon": "info",
+      "Sound": "EVENT_TYPE_AUTOPILOT_DISENGAGE"
+    },
+    {
+      "Text": "Autopilot point reached",
+      "Id": "EVENT_TYPE_AUTOPILOT_ABEAM",
+      "Icon": "info",
+      "Sound": "EVENT_TYPE_AUTOPILOT_ABEAM"
+    },
+    {
+      "Text": "Autopilot new destination set",
+      "Id": "EVENT_TYPE_AUTOPILOT_GOTO",
+      "Icon": "info",
+      "Sound": "EVENT_TYPE_AUTOPILOT_GOTO"
+    },
+    {
+      "Text": "Error, the radio is not responding to commands",
+      "Id": "EVENT_TYPE_RADIO_COMMAND_NOT_OK",
+      "Icon": "info",
+      "Sound": "danger"
+    },
+    {
+      "Text": "Engine Generic Error",
+      "Id": "EVENT_TYPE_EMS_GENERIC_FAILURE",
+      "Icon": "danger",
+      "Sound": "EVENT_TYPE_EMS_GENERIC_FAILURE"
+    },
+    {
+      "Text": "Engine parameter in yellow range",
+      "Id": "EVENT_TYPE_EMS_RULE_YELLOW",
+      "Icon": "warning",
+      "Sound": "EVENT_TYPE_EMS_RULE_YELLOW"
+    },
+    {
+      "Text": "Engine parameter in red range",
+      "Id": "EVENT_TYPE_EMS_RULE_RED",
+      "Icon": "danger",
+      "Sound": "EVENT_TYPE_EMS_RULE_RED"
+    },
+    {
+      "Text": "GPS not fixed",
+      "Id": "EVENT_TYPE_GPS_NOT_FIXED",
+      "Icon": "danger",
+      "Sound": "EVENT_TYPE_GPS_NOT_FIXED"
+    },
+    {
+      "Text": "Terrain ahead",
+      "Id": "EVENT_TYPE_TERRAIN_CAUTION",
+      "Icon": "warning",
+      "Sound": "EVENT_TYPE_TERRAIN_CAUTION"
+    },
+    {
+      "Text": "Terrain ahead, pull up",
+      "Id": "EVENT_TYPE_TERRAIN_WARNING",
+      "Icon": "danger",
+      "Sound": "EVENT_TYPE_TERRAIN_WARNING"
+    },
+    {
+      "Text": "Terrain alerts unavailable",
+      "Id": "EVENT_TYPE_TERRAIN_UNAVAILABLE",
+      "Icon": "warning",
+      "Sound": "EVENT_TYPE_TERRAIN_UNAVAILABLE"
+    },
+    {
+      "Text": "Cabin air quality poor",
+      "Id": "EVENT_TYPE_CABINAIR_YELLOW",
+      "Icon": "warning",
+      "Sound": "generic_warning"
+    },
+    {
+      "Text": "Cabin air unhealthy, ventilate",
+      "Id": "EVENT_TYPE_CABINAIR_RED",
+      "Icon": "danger",
+      "Sound": "danger"
+    },
+    {
+      "Text": "Carburettor icing risk at reduced power",
+      "Id": "EVENT_TYPE_ICINGCARB_YELLOW",
+      "Icon": "warning",
+      "Sound": "generic_warning"
+    },
+    {
+      "Text": "Serious carburettor icing risk, apply carb heat",
+      "Id": "EVENT_TYPE_ICINGCARB_RED",
+      "Icon": "danger",
+      "Sound": "danger"
+    },
+    {
+      "Text": "Airframe icing conditions possible",
+      "Id": "EVENT_TYPE_ICINGAIRFRAME_YELLOW",
+      "Icon": "warning",
+      "Sound": "generic_warning"
+    },
+    {
+      "Text": "Airframe icing conditions likely",
+      "Id": "EVENT_TYPE_ICINGAIRFRAME_RED",
+      "Icon": "danger",
+      "Sound": "danger"
+    },
+    {
+      "Text": "Error on the attitude sensor",
+      "Id": "EVENT_TYPE_SYSTEM_DANGER_ATTITUDE",
+      "Icon": "danger",
+      "Sound": "danger"
+    },
+    {
+      "Text": "Error on the airspeed sensor",
+      "Id": "EVENT_TYPE_SYSTEM_DANGER_AIRSPEED",
+      "Icon": "danger",
+      "Sound": "danger"
+    },
+    {
+      "Text": "Error on the magnetometer (heading)",
+      "Id": "EVENT_TYPE_SYSTEM_DANGER_HEADING",
+      "Icon": "danger",
+      "Sound": "danger"
+    },
+    {
+      "Text": "FLARM traffic lost",
+      "Id": "EVENT_TYPE_SYSTEM_DANGER_TRAFFIC",
+      "Icon": "danger",
+      "Sound": "danger"
+    }
+  ],
+  "it-IT": [
+    {
+      "Text": "Attenzione",
+      "Id": "EVENT_TYPE_UNKOWN_WARNING",
+      "Icon": "warning",
+      "Sound": "generic_warning"
+    },
+    {
+      "Text": "Avvertimento",
+      "Id": "EVENT_TYPE_UNKOWN_INFO",
+      "Icon": "info",
+      "Sound": "notify"
+    },
+    {
+      "Text": "Timer esaurito",
+      "Id": "EVENT_TYPE_TIMER",
+      "Icon": "info",
+      "Sound": "timer"
+    },
+    {
+      "Text": "Errore",
+      "Id": "EVENT_TYPE_SYSTEM_DANGER",
+      "Icon": "danger",
+      "Sound": "danger"
+    },
+    {
+      "Text": "Errore del barometro",
+      "Id": "EVENT_TYPE_SYSTEM_DANGER_BAROMETER",
+      "Icon": "danger",
+      "Sound": "EVENT_TYPE_SYSTEM_DANGER_BAROMETER"
+    },
+    {
+      "Text": "Errore del ricevitore SDR",
+      "Id": "EVENT_TYPE_SYSTEM_DANGER_SDR",
+      "Icon": "danger",
+      "Sound": "EVENT_TYPE_SYSTEM_DANGER_SDR"
+    },
+    {
+      "Text": "Errore nelle impostazioni",
+      "Id": "EVENT_TYPE_SYSTEM_DANGER_SETTINGS",
+      "Icon": "danger",
+      "Sound": "EVENT_TYPE_SYSTEM_DANGER_SETTINGS"
+    },
+    {
+      "Text": "Sistema avviato e funzionante",
+      "Id": "EVENT_TYPE_STARTUP_INFO",
+      "Icon": "info",
+      "Sound": "notify"
+    },
+    {
+      "Text": "Autopilota inserito",
+      "Id": "EVENT_TYPE_AUTOPILOT_ENGAGE",
+      "Icon": "info",
+      "Sound": "EVENT_TYPE_AUTOPILOT_ENGAGE"
+    },
+    {
+      "Text": "Autopilota disinserito",
+      "Id": "EVENT_TYPE_AUTOPILOT_DISENGAGE",
+      "Icon": "info",
+      "Sound": "EVENT_TYPE_AUTOPILOT_DISENGAGE"
+    },
+    {
+      "Text": "Autopilota: punto raggiunto",
+      "Id": "EVENT_TYPE_AUTOPILOT_ABEAM",
+      "Icon": "info",
+      "Sound": "EVENT_TYPE_AUTOPILOT_ABEAM"
+    },
+    {
+      "Text": "Autopilota: nuova destinazione impostata",
+      "Id": "EVENT_TYPE_AUTOPILOT_GOTO",
+      "Icon": "info",
+      "Sound": "EVENT_TYPE_AUTOPILOT_GOTO"
+    },
+    {
+      "Text": "Errore, la radio non risponde ai comandi",
+      "Id": "EVENT_TYPE_RADIO_COMMAND_NOT_OK",
+      "Icon": "info",
+      "Sound": "danger"
+    },
+    {
+      "Text": "Errore generico del motore",
+      "Id": "EVENT_TYPE_EMS_GENERIC_FAILURE",
+      "Icon": "danger",
+      "Sound": "EVENT_TYPE_EMS_GENERIC_FAILURE"
+    },
+    {
+      "Text": "Parametro motore in zona gialla",
+      "Id": "EVENT_TYPE_EMS_RULE_YELLOW",
+      "Icon": "warning",
+      "Sound": "EVENT_TYPE_EMS_RULE_YELLOW"
+    },
+    {
+      "Text": "Parametro motore in zona rossa",
+      "Id": "EVENT_TYPE_EMS_RULE_RED",
+      "Icon": "danger",
+      "Sound": "EVENT_TYPE_EMS_RULE_RED"
+    },
+    {
+      "Text": "GPS senza fix",
+      "Id": "EVENT_TYPE_GPS_NOT_FIXED",
+      "Icon": "danger",
+      "Sound": "EVENT_TYPE_GPS_NOT_FIXED"
+    },
+    {
+      "Text": "Terreno davanti",
+      "Id": "EVENT_TYPE_TERRAIN_CAUTION",
+      "Icon": "warning",
+      "Sound": "EVENT_TYPE_TERRAIN_CAUTION_IT"
+    },
+    {
+      "Text": "Terreno davanti, cabra",
+      "Id": "EVENT_TYPE_TERRAIN_WARNING",
+      "Icon": "danger",
+      "Sound": "EVENT_TYPE_TERRAIN_WARNING_IT"
+    },
+    {
+      "Text": "Allarmi terreno non disponibili",
+      "Id": "EVENT_TYPE_TERRAIN_UNAVAILABLE",
+      "Icon": "warning",
+      "Sound": "EVENT_TYPE_TERRAIN_UNAVAILABLE_IT"
+    },
+    {
+      "Text": "Qualità aria in cabina scarsa",
+      "Id": "EVENT_TYPE_CABINAIR_YELLOW",
+      "Icon": "warning",
+      "Sound": "generic_warning"
+    },
+    {
+      "Text": "Aria in cabina nociva, ventilare",
+      "Id": "EVENT_TYPE_CABINAIR_RED",
+      "Icon": "danger",
+      "Sound": "danger"
+    },
+    {
+      "Text": "Rischio ghiaccio al carburatore riducendo potenza",
+      "Id": "EVENT_TYPE_ICINGCARB_YELLOW",
+      "Icon": "warning",
+      "Sound": "generic_warning"
+    },
+    {
+      "Text": "Grave rischio ghiaccio al carburatore, inserire riscaldamento",
+      "Id": "EVENT_TYPE_ICINGCARB_RED",
+      "Icon": "danger",
+      "Sound": "danger"
+    },
+    {
+      "Text": "Possibili condizioni di ghiaccio sulla cellula",
+      "Id": "EVENT_TYPE_ICINGAIRFRAME_YELLOW",
+      "Icon": "warning",
+      "Sound": "generic_warning"
+    },
+    {
+      "Text": "Probabili condizioni di ghiaccio sulla cellula",
+      "Id": "EVENT_TYPE_ICINGAIRFRAME_RED",
+      "Icon": "danger",
+      "Sound": "danger"
+    },
+    {
+      "Text": "Errore del sensore di assetto",
+      "Id": "EVENT_TYPE_SYSTEM_DANGER_ATTITUDE",
+      "Icon": "danger",
+      "Sound": "danger"
+    },
+    {
+      "Text": "Errore del sensore di velocità",
+      "Id": "EVENT_TYPE_SYSTEM_DANGER_AIRSPEED",
+      "Icon": "danger",
+      "Sound": "danger"
+    },
+    {
+      "Text": "Errore del magnetometro (prua)",
+      "Id": "EVENT_TYPE_SYSTEM_DANGER_HEADING",
+      "Icon": "danger",
+      "Sound": "danger"
+    },
+    {
+      "Text": "Traffico FLARM perso",
+      "Id": "EVENT_TYPE_SYSTEM_DANGER_TRAFFIC",
+      "Icon": "danger",
+      "Sound": "danger"
+    }
+  ]
+}
