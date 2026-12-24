@@ -242,7 +242,7 @@ The `helper_EMS_EngineStatus` method evaluates colour-arc rules over EMS probes.
 | `/boot/firmware/rb/` | case files, aircraft rules, `rbvoice-llm-whitelist.json`, `db.airfields.json`, `db.frequencies.json` (absent on older images), optional `noise.prof` (create with `CreateNoiseProfile.sh <dir>`). On the RB the web `/settings` folder is a symlink to this folder, so `/settings/db.*.json` on the server is the same data. The folder is `rbvoice.py --rb-dir` (default `/boot/firmware/rb`, set by `RBDIR` in `rbvoice.sh`); `rbvoice.py` passes the rules path to `assistant.py` as `CONFIG["rules_path"]`. |
 | `/opt/stratux/www/playback/` | recordings and conversation history (`--rec`) |
 
-`make install` writes `rbvoice.conf` first (`install-conf`): all on where `bin/rbvoice.sh` already exists, the new-installation defaults elsewhere, and never over an existing file. It copies the JSON configs only if they are **absent** from `/boot/firmware/rb/`. Editing the JSON in the repo does not update a device that already has them; copy them over by hand.
+`make install` writes `rbvoice.conf` first (`install-conf`), all on, and never over an existing file. It copies the JSON configs only if they are **absent** from `/boot/firmware/rb/`. Editing the JSON in the repo does not update a device that already has them; copy them over by hand.
 
 ## Known quirks
 

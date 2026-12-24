@@ -9,15 +9,14 @@ Status: **built** (code and automated tests), 2026-12-24. Not tried on a Pi yet.
 `/boot/firmware/rb/rbvoice.conf` holds one line for each function. Restart after a change:
 `sudo systemctl restart rbvoice`.
 
-| Line | Argument | New installation | No file, or no such line | Neither on nor off |
-|---|---|---|---|---|
-| `TTS=on` | `--tts on\|off` | on | on | on |
-| `VR=off` | `--vr on\|off` | off | on | off |
-| `RECORDER=off` | `--recorder on\|off` | off | on | off |
+| Line | Argument | Default: new installation, no file, or no such line | Neither on nor off |
+|---|---|---|---|
+| `TTS=on` | `--tts on\|off` | on | on |
+| `VR=on` | `--vr on\|off` | on | on |
+| `RECORDER=on` | `--recorder on\|off` | on | off |
 
-An argument wins over the file. `make install` writes the file once: all on where rbvoice was
-already installed, the new defaults elsewhere. It never changes an existing file, unlike
-`rbvoice.sh`, which every update overwrites.
+An argument wins over the file. Everything is on by default: all users have
+these functions already (owner, 2026-12-24). `make install` writes the file when there is none.
 
 | TTS | VR | Recorder | Microphone | Vosk | What it does |
 |---|---|---|---|---|---|
@@ -50,7 +49,7 @@ already installed, the new defaults elsewhere. It never changes an existing file
    silence. A file is closed after 60 s at most, so that a power cut loses little. Names are the
    same `vrin_<UTC>.wav`, because RB-Cloud accepts only those.
 3. **The recorder switch covers the text too**: `vr_*.json` holds what was said.
-4. **A typing error never starts a recording.** The function gets the new-installation default.
+4. **A typing error never starts a recording.** The recorder stays off, the others take their default.
 5. **A fault stays in its function.** What fails at the start is reported and the rest goes on.
    Piper is started again when it dies. A Piper or a sound card that hangs, a silent microphone and
    a full disk no longer hold back the others. All functions share one process, so a crash
@@ -73,8 +72,6 @@ rbvoice publishes two bridge keys, `voice_recognition` and `voice_tts`
 ## Still open
 
 - On a Pi: one alert spoken without a USB microphone, memory and start time with TTS only.
-- A first installation by OTA package gets no `rbvoice.conf`, so everything is on, the recorder too.
-  The package cannot tell it from an update.
 - An update overwrites the language, the server and `ALERTS` edited in `rbvoice.sh`, as before.
 - RB-08 pilot manual: [choose-voice-functions.md](choose-voice-functions.md), and chapter 7.1, which
   says that recording is always on.

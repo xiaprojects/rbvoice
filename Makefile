@@ -21,20 +21,10 @@ PIPER_JSON_FILENAME := $(shell basename $(PIPER_JSON))
 all:
 	echo Makefile options
 
-# The switches of the voice functions (features.py). A new installation speaks alerts and nothing
-# else; an aircraft that already runs rbvoice keeps what it did. Runs before `install` copies
-# rbvoice.sh, which is how it tells the two apart. An existing file is never touched.
+# The switches of the voice functions (features.py), all on. An existing file is never touched.
 RB_DIR := /boot/firmware/rb
 install-conf:
-	@if [ -f $(RB_DIR)/rbvoice.conf ]; then \
-		echo "$(RB_DIR)/rbvoice.conf kept"; \
-	elif [ -f $(VENV_DIR)/bin/rbvoice.sh ]; then \
-		sed 's/^\(TTS\|VR\|RECORDER\)=.*/\1=on/' rbvoice.conf > $(RB_DIR)/rbvoice.conf; \
-		echo "$(RB_DIR)/rbvoice.conf: all on, as before"; \
-	else \
-		cp rbvoice.conf $(RB_DIR)/rbvoice.conf; \
-		echo "$(RB_DIR)/rbvoice.conf: new installation"; \
-	fi
+	test -f $(RB_DIR)/rbvoice.conf || cp rbvoice.conf $(RB_DIR)/rbvoice.conf
 
 install: install-conf
 	# binaries

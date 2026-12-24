@@ -23,8 +23,8 @@ RB-08 has three functions. Switch each one on or off, as you need.
 | Recorder (`RECORDER`) | Saves cockpit audio to files | Microphone or intercom input |
 
 The switches are in the file `rbvoice.conf`, in the `rb` folder of the memory card. Write `on` or
-`off`, then restart RB-08. An update does not change this file. On a new installation only the
-spoken alerts are on.
+`off`, then restart RB-08. An update does not change this file. All three
+are on until you change them, **the recorder too: tell everyone on board that they are recorded**.
 
 ## Which combination?
 

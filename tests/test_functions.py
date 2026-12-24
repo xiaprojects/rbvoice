@@ -244,8 +244,8 @@ def combination(switches):
 
 
 def tts_only(tmp):
-    """The configuration of a new installation, with neither vosk, text2num nor a microphone."""
-    run = Run(tmp, (ROOT / "rbvoice.conf").read_text(), vosk=False)
+    """With neither vosk, text2num nor a microphone."""
+    run = Run(tmp, conf_of(True, False, False), vosk=False)
     run.wait(lambda: run.rb.sockets["/bridge/float/ws"] and not run.rb.bridge.get("voice_wakeword"))
     sent = time.time()
     run.alert(FIRST)
@@ -374,11 +374,6 @@ def test_recognition_off_is_published_and_push_to_talk_is_released(runs):
     # After the RB-01 lost its bridge values
     assert bridge["voice_recognition"] == 0 and bridge["voice_tts"] == 1
     assert not bridge.get("voice_trigger") and not bridge.get("voice_wakeword")
-
-
-# Covers: RBP-001-40
-def test_new_installation_writes_no_file(runs):
-    assert runs("tts_only").files("*") == []
 
 
 # Covers: RBP-001-50

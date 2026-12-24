@@ -1,6 +1,5 @@
 """features.py, rbvoice.conf and its installation, and speech.py on its own (rb-platform RBP-001)."""
 import os
-import re
 import subprocess
 import time
 
@@ -9,7 +8,7 @@ import pytest
 import features
 from bridge import VOICE_RECOGNITION_KEY, VOICE_TRIGGER_KEY, VOICE_TTS_KEY, VOICE_WAKEWORD_KEY, VoiceControl
 from conftest import ROOT
-from features import NEW_INSTALLATION, read_switches
+from features import DEFAULT, UNREADABLE, read_switches
 from recording import Recordings
 from speech import Speech
 from test_bridge import Posts
@@ -30,9 +29,9 @@ def test_without_a_file_everything_is_on(tmp_path):
     assert read_switches(write(tmp_path, "RECORDER=off\n")) == (True, True, False)
 
 
-# Covers: RBP-001-40
+# Covers: RBP-001-45
 def test_the_file_of_a_new_installation():
-    assert read_switches(ROOT / "rbvoice.conf") == NEW_INSTALLATION == (True, False, False)
+    assert read_switches(ROOT / "rbvoice.conf") == DEFAULT == ALL_ON
 
 
 # Covers: RBP-001-10
@@ -49,49 +48,34 @@ def test_the_command_line_wins(tmp_path):
     assert read_switches(path, tts="on", vr=None, recorder="off") == (True, False, False)
 
 
-# Covers: RBP-001-40
+# Covers: RBP-001-46
 @pytest.mark.parametrize("value", ["onn", "", "2"])
 def test_a_typing_error_never_starts_a_recording(tmp_path, value, capsys):
     path = write(tmp_path, f"TTS={value}\nVR={value}\nRECORDER={value}\n")
-    assert read_switches(path) == NEW_INSTALLATION
+    assert read_switches(path) == UNREADABLE == (True, True, False)
     assert "neither on nor off" in capsys.readouterr().out
 
 
+# Covers: RBP-001-46
 def test_a_file_that_cannot_be_read(tmp_path):
-    assert read_switches(tmp_path) == NEW_INSTALLATION  # a folder
+    assert read_switches(tmp_path) == UNREADABLE  # a folder
 
 
-def install_conf(tmp_path, old_script=False, conf=None):
-    venv, rb = tmp_path / "venv", tmp_path / "rb"
-    (venv / "bin").mkdir(parents=True)
-    rb.mkdir()
-    if old_script:
-        (venv / "bin" / "rbvoice.sh").touch()
+def install_conf(tmp_path, conf=None):
     if conf:
-        (rb / "rbvoice.conf").write_text(conf)
-    subprocess.run(["make", "install-conf", f"VENV_DIR={venv}", f"RB_DIR={rb}"], cwd=ROOT, check=True,
-                   capture_output=True)
-    return rb / "rbvoice.conf"
+        (tmp_path / "rbvoice.conf").write_text(conf)
+    subprocess.run(["make", "install-conf", f"RB_DIR={tmp_path}"], cwd=ROOT, check=True, capture_output=True)
+    return tmp_path / "rbvoice.conf"
 
 
-# Covers: RBP-001-40
-def test_install_on_a_new_aircraft(tmp_path):
-    assert read_switches(install_conf(tmp_path)) == NEW_INSTALLATION
-
-
-# Covers: RBP-001-50
-def test_install_on_an_aircraft_that_runs_rbvoice(tmp_path):
-    assert read_switches(install_conf(tmp_path, old_script=True)) == ALL_ON
+# Covers: RBP-001-45, RBP-001-50
+def test_install_writes_all_on(tmp_path):
+    assert read_switches(install_conf(tmp_path)) == ALL_ON
 
 
 # Covers: RBP-001-50
 def test_install_keeps_the_file(tmp_path):
-    assert install_conf(tmp_path, old_script=True, conf="VR=off\n").read_text() == "VR=off\n"
-
-
-def test_install_writes_the_file_before_the_script():
-    makefile = (ROOT / "Makefile").read_text()
-    assert re.search(r"^install: install-conf$", makefile, re.M)
+    assert install_conf(tmp_path, conf="VR=off\n").read_text() == "VR=off\n"
 
 
 def test_the_service_does_not_restart_when_all_is_off():

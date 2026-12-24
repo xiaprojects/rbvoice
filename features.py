@@ -5,12 +5,12 @@
 - RECORDER: keeps cockpit audio and the conversation in files. Needs the microphone.
 
 A switch comes from the command line (--tts, --vr, --recorder), else from rbvoice.conf in the RB
-folder, else it is on: an aircraft without the file behaves as it did before the switches existed.
-`make install` writes the file, and never overwrites it.
+folder, else it is on: everything is on by default (owner, 2026-12-24), as before the switches
+existed. `make install` writes the file, all on, and never overwrites it.
 
 The folder is a FAT partition that builders edit on any computer: CRLF, quotes, spaces and a byte
-order mark are accepted. A value that is neither on nor off is reported, and the function takes the
-default of a new installation, so a typing error never starts a recording.
+order mark are accepted. A value that is neither on nor off is reported and takes the default, except
+that the recorder stays off: who edits that line most likely wants no recording.
 """
 from collections import namedtuple
 
@@ -19,7 +19,9 @@ CONF_NAME = "rbvoice.conf"
 EXIT_ALL_OFF = 3
 
 Switches = namedtuple("Switches", "tts vr recorder")
-NEW_INSTALLATION = Switches(tts=True, vr=False, recorder=False)
+DEFAULT = Switches(tts=True, vr=True, recorder=True)
+# For a value or a file that cannot be read
+UNREADABLE = DEFAULT._replace(recorder=False)
 VALUES = {"on": True, "1": True, "true": True, "yes": True,
           "off": False, "0": False, "false": False, "no": False}
 
@@ -32,8 +34,8 @@ def read_conf(path) -> dict:
     except FileNotFoundError:
         return {}
     except OSError as e:
-        print(f"Switches: {path} not read ({e}), using the defaults of a new installation")
-        return NEW_INSTALLATION._asdict()
+        print(f"Switches: {path} not read ({e}), recorder off")
+        return UNREADABLE._asdict()
     found = {}
     for line in text.splitlines():
         key, equals, value = line.split("#", 1)[0].partition("=")
@@ -42,7 +44,7 @@ def read_conf(path) -> dict:
             continue
         word = value.strip().strip("\"'").strip().lower()
         if word not in VALUES:
-            found[key] = getattr(NEW_INSTALLATION, key)
+            found[key] = getattr(UNREADABLE, key)
             print(f"Switches: {key.upper()}={word!r} is neither on nor off, "
                   f"using {'on' if found[key] else 'off'}")
         else:
@@ -53,5 +55,5 @@ def read_conf(path) -> dict:
 def read_switches(path, **arguments) -> Switches:
     """arguments: tts, vr and recorder of the command line, "on", "off" or None."""
     conf = read_conf(path)
-    return Switches(*(VALUES[arguments[key]] if arguments.get(key) else conf.get(key, True)
+    return Switches(*(VALUES[arguments[key]] if arguments.get(key) else conf.get(key, getattr(DEFAULT, key))
                       for key in Switches._fields))

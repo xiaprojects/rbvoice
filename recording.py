@@ -1,7 +1,7 @@
 """Audio capture and durable files for rbvoice.py.
 
 Recordings writes what the recorder keeps: vrin_/vrout_ WAV files and the vr_ history. With the
-recorder switched off it writes nothing (RBP-001-40), and a full or broken disk never stops the
+recorder switched off it writes nothing (RBP-001-10), and a full or broken disk never stops the
 voice (RBP-001-60).
 
 Recorder keeps one pipe-rec.sh running for the whole session. Restarting it after every
