@@ -21,7 +21,22 @@ PIPER_JSON_FILENAME := $(shell basename $(PIPER_JSON))
 all:
 	echo Makefile options
 
-install:
+# The switches of the voice functions (features.py). A new installation speaks alerts and nothing
+# else; an aircraft that already runs rbvoice keeps what it did. Runs before `install` copies
+# rbvoice.sh, which is how it tells the two apart. An existing file is never touched.
+RB_DIR := /boot/firmware/rb
+install-conf:
+	@if [ -f $(RB_DIR)/rbvoice.conf ]; then \
+		echo "$(RB_DIR)/rbvoice.conf kept"; \
+	elif [ -f $(VENV_DIR)/bin/rbvoice.sh ]; then \
+		sed 's/^\(TTS\|VR\|RECORDER\)=.*/\1=on/' rbvoice.conf > $(RB_DIR)/rbvoice.conf; \
+		echo "$(RB_DIR)/rbvoice.conf: all on, as before"; \
+	else \
+		cp rbvoice.conf $(RB_DIR)/rbvoice.conf; \
+		echo "$(RB_DIR)/rbvoice.conf: new installation"; \
+	fi
+
+install: install-conf
 	# binaries
 	mkdir -p $(VENV_DIR)/bin
 	cp -f *.sh $(VENV_DIR)/bin/
@@ -67,6 +82,15 @@ venv:
 	$(PYTHON) -m pip install --upgrade pip
 	$(PIP) install text2num
 	$(PIP) install vosk
+	$(PIP) install piper-tts
+	chown pi $(VENV_DIR)
+
+# Spoken alerts only: no Vosk, no text2num, no speech model (RBP-001-20)
+venv-tts:
+	mkdir -p $(VENV_DIR)
+	python3 -m venv $(VENV_DIR)
+	$(PYTHON) -m pip install --upgrade pip
+	$(PIP) install requests
 	$(PIP) install piper-tts
 	chown pi $(VENV_DIR)
 
