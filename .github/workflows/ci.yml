@@ -8,7 +8,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: ["**"]
   pull_request:
   workflow_dispatch:
 
@@ -41,7 +41,7 @@ jobs:
 
       - name: Shell syntax
         run: |
-          for f in *.sh; do
+          for f in *.sh ota/*.sh scripts/*.sh debian/p*.dpkg; do
             bash -n "$f"
           done
 
@@ -55,6 +55,33 @@ jobs:
           name: test-results
           path: test-results.xml
           retention-days: 7
+
+  # The DEB and the OTA package of every push (rb-platform docs/packaging.md). Not after the tests:
+  # a branch with a red test still gets its packages for a bench unit
+  packages:
+    name: DEB and OTA packages
+    runs-on: ubuntu-latest
+    steps:
+      # The release comes from the last tag
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: DEB and OTA
+        run: make ota
+
+      - name: Contents and checksums
+        run: |
+          cd dist
+          for f in *.deb; do dpkg-deb -I "$f"; dpkg-deb -c "$f"; done
+          for f in *.tgz; do tar -tvzf "$f"; done
+          sha256sum *.deb *.tgz | tee SHA256SUMS
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages-${{ github.sha }}
+          path: dist/
+          if-no-files-found: error
 
   vocabulary:
     name: Vosk vocabulary

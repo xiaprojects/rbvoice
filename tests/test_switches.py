@@ -1,6 +1,5 @@
 """features.py, rbvoice.conf and its installation, and speech.py on its own (rb-platform RBP-001)."""
 import os
-import subprocess
 import time
 
 import pytest
@@ -59,23 +58,6 @@ def test_a_typing_error_never_starts_a_recording(tmp_path, value, capsys):
 # Covers: RBP-001-46
 def test_a_file_that_cannot_be_read(tmp_path):
     assert read_switches(tmp_path) == UNREADABLE  # a folder
-
-
-def install_conf(tmp_path, conf=None):
-    if conf:
-        (tmp_path / "rbvoice.conf").write_text(conf)
-    subprocess.run(["make", "install-conf", f"RB_DIR={tmp_path}"], cwd=ROOT, check=True, capture_output=True)
-    return tmp_path / "rbvoice.conf"
-
-
-# Covers: RBP-001-45, RBP-001-50
-def test_install_writes_all_on(tmp_path):
-    assert read_switches(install_conf(tmp_path)) == ALL_ON
-
-
-# Covers: RBP-001-50
-def test_install_keeps_the_file(tmp_path):
-    assert install_conf(tmp_path, conf="VR=off\n").read_text() == "VR=off\n"
 
 
 def test_the_service_does_not_restart_when_all_is_off():

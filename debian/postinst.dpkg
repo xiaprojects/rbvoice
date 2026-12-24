@@ -1,0 +1,12 @@
+#!/bin/bash
+set -e
+/opt/addons/rbvoice/bin/install-defaults.sh
+systemctl daemon-reload || true
+systemctl enable rbvoice || true
+if [ -x /opt/addons/rbvoice/bin/piper ]; then
+	systemctl start rbvoice || true
+else
+	echo "rbvoice has no Python environment yet. With internet, as root:"
+	echo "  make -C /opt/addons/rbvoice venv vosk-model piper-model && systemctl start rbvoice"
+fi
+exit 0

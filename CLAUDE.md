@@ -18,7 +18,8 @@ make venv-tts                               # instead of make venv: spoken alert
 make vosk-model VOICELANG=fr                # default it → vosk-model-<lang>-0.22
 make piper-model PIPER_VOICE=fr/fr_FR/mls/medium/fr_FR-mls-medium   # default: Italian "paola"
 make install-dependencies-standalone        # sox (needed for noise reduction); also -bluetooth, -android
-make install                                # copy *.sh/*.py to /opt/addons/rbvoice/bin, install + enable systemd unit
+make install                                # copy *.sh/*.py to /opt/addons/rbvoice/bin, missing settings, install + enable systemd unit
+make ota                                    # on any computer: dist/rbvoice-<release>-all.deb and dist/voiceia-<number>-<date>.tgz
 make install-llm-colocated                  # optional, after make install: rb-llm from ../rb-llm on this Pi, LLMMODE=ask
 ```
 
@@ -39,7 +40,7 @@ python3 ci/fetch_vocab.py vosk-model-it-0.22 <dir>   # only graph/words.txt, by 
 
 - `tests/test_unit.py` covers the pure functions: frequencies, spelled codes, wake words, aliases, skip words and the engine rules.
 - `tests/test_cases.py` runs the case-file checklist below on every language. Breaches that are already in the files are listed in `KNOWN_SKIP_TRIGGERS` / `KNOWN_SKIP_IN_KEYWORDS`. A test fails on a new breach, and also on a fixed one still listed, so the lists only shrink.
-- `tests/test_functions.py` runs the real `rbvoice.py` in a process for each combination of the function switches and for each fault, with a fake Piper, Vosk, microphone, sound card and RB-01. `tests/test_switches.py` covers `features.py`, `speech.py` and `make install-conf`. Their tests carry `Covers: RBP-001-nn` tags, which `../rb-platform/tools/check_requirements.py --repo .` reads.
+- `tests/test_functions.py` runs the real `rbvoice.py` in a process for each combination of the function switches and for each fault, with a fake Piper, Vosk, microphone, sound card and RB-01. `tests/test_switches.py` covers `features.py` and `speech.py`. Their tests carry `Covers: RBP-001-nn` tags, which `../rb-platform/tools/check_requirements.py --repo .` reads.
 - `tests/test_integration.py` calls `handle_utterance` against the fake RB-01 in `tests/conftest.py`:
   - every `rbvoice-test.<lang>.txt` phrase must route as expected and get an answer;
   - the radio, autopilot, timer and display writes must match what the HMI sends;
@@ -225,10 +226,9 @@ Spoken frequencies reach `parse_frequency` word by word. Digit-by-digit readings
 
 To add a language:
 1. Copy the Italian file and translate it, following the rules above.
-2. Add a `test -f … || cp` line to `make install`.
-3. Add a variable block to `rbvoice.sh` before the Italian one.
-4. Fetch the models. Vosk model names don't always follow the Makefile default, so pass `MODEL=`: `vosk-model-en-us-0.22`, `vosk-model-es-0.42`, `vosk-model-de-0.21`. Piper voice paths come from `rhasspy/piper-voices` `voices.json`.
-5. Run `vocab_check.py` against the model, and add `aliases` for keyword words Vosk cannot write.
+2. Add a variable block to `rbvoice.sh` before the Italian one.
+3. Fetch the models. Vosk model names don't always follow the Makefile default, so pass `MODEL=`: `vosk-model-en-us-0.22`, `vosk-model-es-0.42`, `vosk-model-de-0.21`. Piper voice paths come from `rhasspy/piper-voices` `voices.json`.
+4. Run `vocab_check.py` against the model, and add `aliases` for keyword words Vosk cannot write.
 
 ### Engine health: `RuleEvaluator.py` + `rbvoice-aircraft-rules.json`
 
@@ -242,7 +242,11 @@ The `helper_EMS_EngineStatus` method evaluates colour-arc rules over EMS probes.
 | `/boot/firmware/rb/` | case files, aircraft rules, `rbvoice-llm-whitelist.json`, `db.airfields.json`, `db.frequencies.json` (absent on older images), optional `noise.prof` (create with `CreateNoiseProfile.sh <dir>`). On the RB the web `/settings` folder is a symlink to this folder, so `/settings/db.*.json` on the server is the same data. The folder is `rbvoice.py --rb-dir` (default `/boot/firmware/rb`, set by `RBDIR` in `rbvoice.sh`); `rbvoice.py` passes the rules path to `assistant.py` as `CONFIG["rules_path"]`. |
 | `/opt/stratux/www/playback/` | recordings and conversation history (`--rec`) |
 
-`make install` writes `rbvoice.conf` first (`install-conf`), all on, and never over an existing file. It copies the JSON configs only if they are **absent** from `/boot/firmware/rb/`. Editing the JSON in the repo does not update a device that already has them; copy them over by hand.
+**Packages** (rb-platform `docs/packaging.md`). `make stage` is the one list of installed files: `make install`, the DEB and, made from the DEB, the OTA package all use it. CI builds both on every push to any branch; `tests/test_packaging.py` opens them.
+- What a builder may edit (`rbvoice.sh`, `rbvoice.conf`, rules, case files, whitelist) is shipped only in `/opt/addons/rbvoice/defaults/`. `install-defaults.sh` copies a file to its place when the unit has none, and never replaces one. A unit that has them does not get a change made in the repo: compare with `defaults/` and copy by hand.
+- An OTA package runs no script, reloads no unit and restarts nothing: new code runs after the next restart, and a new default stays in `defaults/`. So new code must work with the old `rbvoice.sh`, case files and rules of the unit.
+- The venv and the models are in neither package. After a first install: `make -C /opt/addons/rbvoice venv vosk-model piper-model`.
+- `ota/voiceia.version` is one whole number, raised by one in the release commit. The DEB version is the last git tag.
 
 ## Known quirks
 

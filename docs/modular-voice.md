@@ -16,7 +16,7 @@ Status: **built** (code and automated tests), 2026-12-24. Not tried on a Pi yet.
 | `RECORDER=on` | `--recorder on\|off` | on | off |
 
 An argument wins over the file. Everything is on by default: all users have
-these functions already (owner, 2026-12-24). `make install` writes the file when there is none.
+these functions already (owner, 2026-12-24). `make install` and the DEB write the file when there is none.
 
 | TTS | VR | Recorder | Microphone | Vosk | What it does |
 |---|---|---|---|---|---|
@@ -57,6 +57,8 @@ these functions already (owner, 2026-12-24). `make install` writes the file when
 
 ## What RB-01 has to do
 
+Recorded in `roastbeef` as `docs/tech-debt/voice-ptt-availability.md` and `voice-off-alert-sound.md`.
+
 rbvoice publishes two bridge keys, `voice_recognition` and `voice_tts`
 ([voice-control.md](voice-control.md#bridge-keys)). Until `roastbeef` reads them:
 
@@ -72,7 +74,9 @@ rbvoice publishes two bridge keys, `voice_recognition` and `voice_tts`
 ## Still open
 
 - On a Pi: one alert spoken without a USB microphone, memory and start time with TTS only.
-- An update overwrites the language, the server and `ALERTS` edited in `rbvoice.sh`, as before.
+- An update keeps `rbvoice.sh`, the case files and the rules of the unit, so new sentences and rules
+  do not arrive with it: they wait in `/opt/addons/rbvoice/defaults/`. An older OTA package replaced
+  them. It still replaces `pipe-rec.sh` and `pipe-play.sh`, which PipeWire users swap by hand.
 - RB-08 pilot manual: [choose-voice-functions.md](choose-voice-functions.md), and chapter 7.1, which
   says that recording is always on.
 - Later: change the switches from the RB-01 settings.
