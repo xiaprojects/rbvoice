@@ -14,10 +14,12 @@ Deployment, run as root on the Pi (see `Makefile`):
 
 ```bash
 make venv                                   # create /opt/addons/rbvoice venv + pip install text2num vosk piper-tts
+make venv-tts                               # instead of make venv: spoken alerts only, no vosk, no text2num
 make vosk-model VOICELANG=fr                # default it → vosk-model-<lang>-0.22
 make piper-model PIPER_VOICE=fr/fr_FR/mls/medium/fr_FR-mls-medium   # default: Italian "paola"
 make install-dependencies-standalone        # sox (needed for noise reduction); also -bluetooth, -android
-make install                                # copy *.sh/*.py to /opt/addons/rbvoice/bin, install + enable systemd unit
+make install                                # copy *.sh/*.py to /opt/addons/rbvoice/bin, missing settings, install + enable systemd unit
+make ota                                    # on any computer: dist/rbvoice-<release>-all.deb and dist/voiceia-<number>-<date>.tgz
 make install-llm-colocated                  # optional, after make install: rb-llm from ../rb-llm on this Pi, LLMMODE=ask
 ```
 
@@ -38,6 +40,7 @@ python3 ci/fetch_vocab.py vosk-model-it-0.22 <dir>   # only graph/words.txt, by 
 
 - `tests/test_unit.py` covers the pure functions: frequencies, spelled codes, wake words, aliases, skip words and the engine rules.
 - `tests/test_cases.py` runs the case-file checklist below on every language. Breaches that are already in the files are listed in `KNOWN_SKIP_TRIGGERS` / `KNOWN_SKIP_IN_KEYWORDS`. A test fails on a new breach, and also on a fixed one still listed, so the lists only shrink.
+- `tests/test_functions.py` runs the real `rbvoice.py` in a process for each combination of the function switches and for each fault, with a fake Piper, Vosk, microphone, sound card and RB-01. `tests/test_switches.py` covers `features.py` and `speech.py`. Their tests carry `Covers: RBP-001-nn` tags, which `../rb-platform/tools/check_requirements.py --repo .` reads.
 - `tests/test_integration.py` calls `handle_utterance` against the fake RB-01 in `tests/conftest.py`:
   - every `rbvoice-test.<lang>.txt` phrase must route as expected and get an answer;
   - the radio, autopilot, timer and display writes must match what the HMI sends;
@@ -82,6 +85,14 @@ Then route the test phrases with `voicetest.py … --phrases` (text mode). The m
 
 ## Architecture
 
+### Function switches: `features.py`
+
+TTS, VR and RECORDER are switched one by one in `/boot/firmware/rb/rbvoice.conf` (`docs/modular-voice.md`, rb-platform RBP-001). A missing file or line means on, so an old installation keeps its behaviour. Keep these rules:
+- `vosk`, `assistant` and `rbllm_client` are imported only by `Recognition` in `rbvoice.py`. Nothing at the top of `rbvoice.py`, `speech.py`, `alerts.py`, `bridge.py`, `recording.py` or `features.py` may import them.
+- Files are written only through `recording.Recordings`, which is silent when the recorder is off and never raises.
+- `speech.Speech.say()` never raises and never waits for ever. It returns whether the text was spoken, and the result goes to the bridge as `voice_tts`, which is 0 also when alerts are switched off.
+- Without recognition `rec` is `None` in the audio loop, and the silence cuts the recordings. Without recognition and recorder there is no microphone, and alerts are spoken at once.
+
 ### Audio loop: `rbvoice.py`
 
 `rbvoice.sh` is the real runtime config: language, Vosk/Piper model paths, case file, ALSA in/out devices, Bluetooth MACs, server URL and RMS `--threshold`. Language is chosen by reassigning the variables, so the **last block wins** (the blocks are French, English, Spanish, German, Italian, so Italian is active; each block's comment holds its `make vosk-model` / `make piper-model` command). It prepends its own directory to `PATH`, because `rbvoice.py` calls `pipe-rec.sh` / `pipe-play.sh` by name. To use PipeWire (Android/Waydroid), swap in `pipewire-*.sh` under those names.
@@ -93,12 +104,12 @@ Per utterance:
 4. The reply goes to a **persistent** `piper --output_raw` process (22.5 kHz). Its stdout is streamed to `pipe-play.sh`, saved as `vrout_<ts>.wav`, and the conversation is appended to `vr_<startup>.json` in `--rec`.
 5. `voiceEvent()` sends SPEAKING/VOICE status asynchronously as a PUT to the `display` component's endpoint (`/remote/voice`), so the RB display can show it.
 
-**Wake word and push to talk** (`bridge.py`, user doc in `docs/voice-control.md`). Two RB-01 bridge keys drive listening: `voice_wakeword` (1 = answer after a wake word, 0 = ignore audio unless triggered) and `voice_trigger` (1 = listen now). After the startup phrase, rbvoice posts the case file's `wake_word_enabled` (default `true`) and `voice_trigger: 0` to `/bridge/float`, then follows `/bridge/float/ws` with a stdlib WebSocket client (no new venv package). The socket says nothing on connect, so each (re)connect starts with a GET. It resends the whole map on any key's change, so `VoiceControl` treats only a 0→1 edge of `voice_trigger` as a press. A press opens a `--trigger-window` (8 s) for speech to start; the utterance in it goes to `handle_utterance(..., require_wake_word=False)`, and rbvoice writes `voice_trigger: 0` back when the window closes. The RB-01 voice page has PUSH TO TALK and WAKE WORD buttons for these keys.
+**Wake word and push to talk** (`bridge.py`, user doc in `docs/voice-control.md`). rbvoice also publishes `voice_recognition` and `voice_tts`, what really works, and writes them again when a restarted RB-01 has lost them. Two RB-01 bridge keys drive listening: `voice_wakeword` (1 = answer after a wake word, 0 = ignore audio unless triggered) and `voice_trigger` (1 = listen now). After the startup phrase, rbvoice posts the case file's `wake_word_enabled` (default `true`) and `voice_trigger: 0` to `/bridge/float`, then follows `/bridge/float/ws` with a stdlib WebSocket client (no new venv package). The socket says nothing on connect, so each (re)connect starts with a GET. It resends the whole map on any key's change, so `VoiceControl` treats only a 0→1 edge of `voice_trigger` as a press. A press opens a `--trigger-window` (8 s) for speech to start; the utterance in it goes to `handle_utterance(..., require_wake_word=False)`, and rbvoice writes `voice_trigger: 0` back when the window closes. The RB-01 voice page has PUSH TO TALK and WAKE WORD buttons for these keys.
 
 **Spoken alerts** (`alerts.py`, plan and RB-01 contract in `docs/tts-integration.md`). `AlertSpeaker` follows the RB-01 `/alerts` WebSocket (one JSON alert per new alert, nothing on connect) and queues a text per alert:
 - `Tts: ""` is silence (RB-01 switch off);
 - any other `Tts` that is not the `alertsMapping.json` `Text` of its `Type` is spoken as is;
-- the RB-01 default text, or no `Tts` key, is replaced by the case file's `alert_speech` sentence for the type, or for the engine rule in the `Title` (`"OILAVG yellow 110"`, written by roastbeef `main/ems.go`). Without either, the alert is silent.
+- the RB-01 default text, or no `Tts` key, is replaced by the case file's `alert_speech` sentence for the type, or for the engine rule in the `Title` (`"OILAVG yellow 110"`, written by roastbeef `main/ems.go`). Without either, the alert is silent, on the RB-01 display too: every new row of `alertsMapping.json` needs a sentence in all five case files, and a copy of the mapping in `tests/fixtures/`.
 
 The queue speaks red first, keeps one entry per `Id`, and drops entries older than `max_age_s`. The audio loop speaks an alert only when no utterance or push-to-talk window is open and the microphone has stayed under `--threshold` for `quiet_s`. The level is measured on every chunk, even when not listening, so radio calls postpone alerts. `--alerts off` (`ALERTS` in `rbvoice.sh`) disables the feature.
 
@@ -215,10 +226,9 @@ Spoken frequencies reach `parse_frequency` word by word. Digit-by-digit readings
 
 To add a language:
 1. Copy the Italian file and translate it, following the rules above.
-2. Add a `test -f … || cp` line to `make install`.
-3. Add a variable block to `rbvoice.sh` before the Italian one.
-4. Fetch the models. Vosk model names don't always follow the Makefile default, so pass `MODEL=`: `vosk-model-en-us-0.22`, `vosk-model-es-0.42`, `vosk-model-de-0.21`. Piper voice paths come from `rhasspy/piper-voices` `voices.json`.
-5. Run `vocab_check.py` against the model, and add `aliases` for keyword words Vosk cannot write.
+2. Add a variable block to `rbvoice.sh` before the Italian one.
+3. Fetch the models. Vosk model names don't always follow the Makefile default, so pass `MODEL=`: `vosk-model-en-us-0.22`, `vosk-model-es-0.42`, `vosk-model-de-0.21`. Piper voice paths come from `rhasspy/piper-voices` `voices.json`.
+4. Run `vocab_check.py` against the model, and add `aliases` for keyword words Vosk cannot write.
 
 ### Engine health: `RuleEvaluator.py` + `rbvoice-aircraft-rules.json`
 
@@ -232,7 +242,11 @@ The `helper_EMS_EngineStatus` method evaluates colour-arc rules over EMS probes.
 | `/boot/firmware/rb/` | case files, aircraft rules, `rbvoice-llm-whitelist.json`, `db.airfields.json`, `db.frequencies.json` (absent on older images), optional `noise.prof` (create with `CreateNoiseProfile.sh <dir>`). On the RB the web `/settings` folder is a symlink to this folder, so `/settings/db.*.json` on the server is the same data. The folder is `rbvoice.py --rb-dir` (default `/boot/firmware/rb`, set by `RBDIR` in `rbvoice.sh`); `rbvoice.py` passes the rules path to `assistant.py` as `CONFIG["rules_path"]`. |
 | `/opt/stratux/www/playback/` | recordings and conversation history (`--rec`) |
 
-`make install` copies the JSON configs only if they are **absent** from `/boot/firmware/rb/`. Editing the JSON in the repo does not update a device that already has them; copy them over by hand.
+**Packages** (rb-platform `docs/packaging.md`). `make stage` is the one list of installed files: `make install`, the DEB and, made from the DEB, the OTA package all use it. CI builds both on every push to any branch; `tests/test_packaging.py` opens them.
+- What a builder may edit (`rbvoice.sh`, `rbvoice.conf`, rules, case files, whitelist) is shipped only in `/opt/addons/rbvoice/defaults/`. `install-defaults.sh` copies a file to its place when the unit has none, and never replaces one. A unit that has them does not get a change made in the repo: compare with `defaults/` and copy by hand.
+- An OTA package runs no script, reloads no unit and restarts nothing: new code runs after the next restart, and a new default stays in `defaults/`. So new code must work with the old `rbvoice.sh`, case files and rules of the unit.
+- The venv and the models are in neither package. After a first install: `make -C /opt/addons/rbvoice venv vosk-model piper-model`.
+- `ota/voiceia.version` is one whole number, raised by one in the release commit. The DEB version is the last git tag.
 
 ## Known quirks
 

@@ -1,0 +1,13 @@
+Package: rbvoice
+Version: VERSION
+Section: sound
+Priority: optional
+Architecture: all
+Maintainer: XIAPROJECTS SRL <https://www.rbavionics.com>
+Homepage: https://github.com/xiaprojects/rbvoice
+Depends: python3 (>= 3.11), python3-venv, alsa-utils, make, wget, unzip
+Recommends: sox
+Description: RB-08, spoken alerts and offline voice commands for RB-Avionics
+ Speaks the alerts of the RB-01, answers voice commands and records cockpit
+ audio. The Python environment and the speech models are downloaded after the
+ installation: see /opt/addons/rbvoice/Makefile.

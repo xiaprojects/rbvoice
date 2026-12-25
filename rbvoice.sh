@@ -88,6 +88,7 @@ LLMURL=http://rb-llm.local:8091
 LLMDEADLINE=30
 # Spoken RB-01 alerts (docs/tts-integration.md): on speaks what /alerts raises when nobody is talking
 ALERTS=on
+# TTS, voice recognition and recorder are switched in $RBDIR/rbvoice.conf, which an update keeps
 # External pipe-play.sh and pipe-rec.sh
 PATH=$(dirname $0):$PATH
 

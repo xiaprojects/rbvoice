@@ -30,7 +30,7 @@ def type_of(ident):
 EMS_YELLOW = type_of("EVENT_TYPE_EMS_RULE_YELLOW")
 EMS_RED = type_of("EVENT_TYPE_EMS_RULE_RED")
 TERRAIN = type_of("EVENT_TYPE_TERRAIN_WARNING")
-TIMER = type_of("EVENT_TYPE_TIMER")
+HEIGHT = type_of("EVENT_TYPE_RALT_50")
 INFO = type_of("EVENT_TYPE_UNKOWN_INFO")
 
 
@@ -87,8 +87,8 @@ def test_rule_template_override():
 
 
 @pytest.mark.parametrize("alert", [
-    {"Type": TIMER, "Title": "", "Tts": default_tts(TIMER)},   # RB-01 default without a sentence
-    {"Type": INFO, "Title": "Startup"},                         # no Tts, no sentence
+    {"Type": HEIGHT, "Title": "", "Tts": default_tts(HEIGHT)},  # RB-01 default without a sentence
+    {"Type": HEIGHT, "Title": ""},                               # no Tts, no sentence
     {"Type": EMS_YELLOW, "Title": "NOSUCHRULE yellow 3"},       # not a rule of the rules file
     {"Type": EMS_YELLOW, "Title": "OILAVG green 90"},           # rules never raise green
     {"Type": 999, "Title": "OILAVG"},
@@ -246,6 +246,24 @@ def test_alert_types_exist(lang):
         assert ident in ids and sentence.strip(), ident
 
 
+# Rows of alertsMapping.json that need no sentence of their own
+NO_SENTENCE = {
+    # Spoken from the engine rule in the Title, which "types" would hide
+    "EVENT_TYPE_EMS_RULE_YELLOW", "EVENT_TYPE_EMS_RULE_RED",
+    # Heights: a queued one would be spoken too late. Their sender sets "Tts": "", and the RB-01 plays them
+    *(f"EVENT_TYPE_RALT_{height}" for height in (500, 200, 100, 50, 40, 30, 20, 10, "MINIMUMS")),
+}
+
+
+@pytest.mark.parametrize("lang", LANGUAGES)
+def test_every_alert_has_a_sentence(lang):
+    """The RB-01 display stays silent for an alert it expects the voice to speak: without a sentence
+    here nobody announces it."""
+    ids = {row["Id"] for row in MAPPING["en-US"]}
+    assert NO_SENTENCE <= ids
+    assert ids - set(load_cases(lang)["alert_speech"]["types"]) == NO_SENTENCE
+
+
 # --- Contract with roastbeef (when checked out next to rbvoice) -------------------------------
 
 needs_roastbeef = pytest.mark.skipif(not (ROASTBEEF / "main" / "ems.go").exists(),
@@ -272,11 +290,12 @@ def test_mapping_fixture_matches_roastbeef():
     ({"Id": 16573942, "Type": 1, "Title": "posted", "Timestamp": "2026-12-10T16:57:39.415196961+01:00",
       "TimestampEnd": "2026-12-10T16:57:39.415196961+01:00", "Active": False, "ActiveSeconds": 0,
       "Tts": "Fuel below ten litres"}, "Fuel below ten litres"),
-    # POST without Tts: the en-US row Text, the RB-01 default, with no Italian sentence for type 1
-    ({"Id": 16573943, "Type": 1, "Title": "posted", "Active": False, "Tts": "Info"}, None),
+    # POST without Tts: the en-US row Text, the RB-01 default, with the Italian sentence for type 1
+    ({"Id": 16573943, "Type": 1, "Title": "posted", "Active": False, "Tts": "Info"}, "Informazione, guarda il display"),
     # POST with "" or Alerts_Tts off
     ({"Id": 16573944, "Type": 1, "Title": "posted", "Active": False, "Tts": ""}, None),
-    ({"Id": 0, "Type": 7, "Title": "Startup", "Active": False, "Tts": "System up and running"}, None),
+    ({"Id": 0, "Type": 7, "Title": "Startup", "Active": False, "Tts": "System up and running"},
+     "Sistema avviato e funzionante"),
 ])
 def test_rb01_payloads(alert, spoken):
     assert say(alert) == spoken

@@ -103,7 +103,7 @@ Findings to keep in mind:
 
 ### Snapshot whitelist (`rbvoice-llm-whitelist.json`) — done
 
-The file is language-independent and sits next to the case files. `make install` copies it only if it is absent, and the OTA package picks it up with the other `rbvoice-*` files. A missing file means `DEFAULT_WHITELIST` in `rbllm_client.py`. A broken file raises at startup, because a builder who wrote one wants to know. The default holds exactly the fields rb-llm's `status.py` turns into facts, so it loses nothing the model uses today. Builders trim it to reduce the work per request.
+The file is language-independent and sits next to the case files. `make install` and the DEB copy it only if it is absent; an OTA package leaves it alone. A missing file means `DEFAULT_WHITELIST` in `rbllm_client.py`. A broken file raises at startup, because a builder who wrote one wants to know. The default holds exactly the fields rb-llm's `status.py` turns into facts, so it loses nothing the model uses today. Builders trim it to reduce the work per request.
 
 ```json
 {
@@ -188,7 +188,7 @@ rb-llm's 116 tests pass and its examples validate.
   - sets `LLMMODE=ask` and `LLMURL=http://127.0.0.1:8091` in the installed `rbvoice.sh`;
   - restarts all three services.
   
-  `make install` copies `rbvoice.sh` again, so run `install-llm-colocated` after every `make install`. rbvoice's unit does not depend on rb-llm's.
+  `make install` keeps an existing `rbvoice.sh`, so once is enough. rbvoice's unit does not depend on rb-llm's.
 - **`colocation_bench.py`** is the Pi measurement. Stop rbvoice and run it with the venv's python, the Vosk model and some `vrin_*.wav`. It recognizes the recordings alone, then while llama-server decodes back-to-back 256-token completions. It prints Vosk's real-time factor, the delay between the end of speech and the final result, the tokens/s llama-server kept, and both RSS values.
 
 ### First measurement (x86 dev box, not the Pi)

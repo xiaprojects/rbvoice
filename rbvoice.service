@@ -12,6 +12,9 @@ User=pi
 KillMode=process
 Restart=always
 RestartSec=60
+# rbvoice.py EXIT_ALL_OFF: every function is switched off in rbvoice.conf
+RestartPreventExitStatus=3
+SuccessExitStatus=3
 StandardOutput=syslog
 StandardError=syslog
 Nice=10

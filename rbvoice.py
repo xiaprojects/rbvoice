@@ -3,71 +3,20 @@ import argparse
 import json
 import os
 import sys
-import subprocess
+from types import SimpleNamespace
 import queue
 import threading
 import time
 import requests
 import math
 from datetime import datetime
-from vosk import Model, KaldiRecognizer, SetLogLevel
-from assistant import route_utterance,SessionContext,CONFIG,ctx,SPELLING_ALPHABET
-from bridge import BridgeFloat, VoiceControl
+from bridge import BridgeFloat, VoiceControl, VOICE_RECOGNITION_KEY, VOICE_TTS_KEY, VOICE_WAKEWORD_KEY, flag
 from alerts import AlertSpeaker, load_mapping, load_rule_names
-from recording import Recorder, write_durable
-from rbllm_client import RbLlmClient, LlmWorker, load_whitelist, should_ask, fallback_reply, beep_pcm
+from features import CONF_NAME, EXIT_ALL_OFF, read_switches
+from recording import Recorder, Recordings
+from speech import SAMPLE_RATE_PLAY, Speech
 import traceback
-import struct
 from array import array
-
-def create_wav_header(sample_rate, num_samples=0, channels=1, bits_per_sample=16):
-    """
-    Create WAV header for given sample rate.
-    
-    Args:
-    - sample_rate: int, e.g., 22500 or 16000
-    - num_samples: int=0, set >0 to finalize sizes for audio data
-    - channels: int=1 (mono)
-    - bits_per_sample: int=16
-    
-    Returns: bytes, ready to prepend to raw PCM data
-    """
-    block_align = channels * (bits_per_sample // 8)
-    byte_rate = sample_rate * block_align
-    
-    # Template matching your bytes structure
-    header = b'RIFF\x00\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00'
-    header += struct.pack('<H', channels)
-    header += struct.pack('<I', sample_rate)
-    header += struct.pack('<I', byte_rate)
-    header += struct.pack('<H', block_align)
-    header += struct.pack('<H', bits_per_sample)
-    header += b'data\x00\x00\x00\x00'
-    
-    if num_samples > 0:
-        data_size = num_samples * block_align
-        riff_size = 36 + data_size  # 8 + 16fmt + 8data + data_size
-        # Patch sizes (little-endian uint32 at pos 4 and 40)
-        header = (header[:4] + struct.pack('<I', riff_size) + 
-                  header[8:40] + struct.pack('<I', data_size))
-    
-    return header
-
-
-def wave_save_file(wavfile, pcm_data, hz):
-    """Save raw PCM to WAV: prepends correct header with sizes."""
-    header = create_wav_header(hz, num_samples=len(pcm_data)//2)  # //2 for 16-bit samples
-    write_durable(wavfile, [header, pcm_data])
-    print(f"Saved {wavfile} ({len(pcm_data)} bytes, {hz}Hz)")
-    
-    subprocess.Popen(
-        ['bash', '-c', f"$PWD/bin/remotecopy.sh {wavfile}"],  # Example long-running command
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.STDOUT,
-        preexec_fn=os.setsid,  # New session, detaches from parent
-        close_fds=True
-    )
-
 
 def extractCommandsFromAirfieldsOnline(config, commands):
     comp_cfg = config['components']['airfields']
@@ -143,6 +92,7 @@ def extractCommandsFromConfig(CONFIG, commands):
             if isinstance(k, str):
                 commands.append(k)
 
+    from assistant import SPELLING_ALPHABET
     # ICAO spelling alphabet, for airfield codes ("lima india romeo zulu")
     commands.extend(SPELLING_ALPHABET.keys())
 
@@ -180,140 +130,6 @@ def rms16le(pcm_bytes: bytes) -> float:
   for v in a:
     s += float(v) * float(v)
   return math.sqrt(s / n)
-
-piper_proc = None
-piper_out_queue = None
-piper_lock = None
-
-import requests
-import json
-
-
-def _piper_stdout_reader():
-    global piper_proc, piper_out_queue
-    try:
-        while piper_proc is not None:
-            chunk = piper_proc.stdout.read(4096)
-            if not chunk:
-                break
-            piper_out_queue.put(chunk)
-    except Exception:
-        print(traceback.format_exc())
-    finally:
-        print("Piper stdout reader exiting")
-
-
-def speak(reply: str, timestamp: str, SAMPLE_RATE_PLAY: int, DEV: str, RECORDINGSPATH: str):
-    global piper_proc, piper_out_queue, piper_lock
-
-    if piper_proc is None or piper_proc.poll() is not None:
-        raise RuntimeError("Piper process is not running")
-
-    text = (reply or "").strip()
-    if not text:
-        return
-
-    # Send text to the persistent piper process
-    with piper_lock:
-        piper_proc.stdin.write((text + "\n").encode('utf-8'))
-        piper_proc.stdin.flush()
-
-    # Play and capture the output audio for this utterance.
-    full_audio_bytes = bytearray()
-    #playproc = subprocess.Popen([
-    #    'aplay', '-D', DEV, '-f', 'S16_LE', '-c', '1', '-r', f"{SAMPLE_RATE_PLAY}", '-t', 'raw'
-    #], stdin=subprocess.PIPE)
-    #playproc = subprocess.Popen([
-    #    'pw-play',"--channels=1","--format=s16", f"--rate={SAMPLE_RATE_PLAY}","-a","-"
-    #], stdin=subprocess.PIPE)
-    playproc = subprocess.Popen([
-        'pipe-play.sh',DEV,f"{SAMPLE_RATE_PLAY}"
-    ], stdin=subprocess.PIPE)
-
-    try:
-        first_received = False
-        silent_cycles = 0
-
-        while True:
-            try:
-                chunk = piper_out_queue.get(timeout=0.25)
-                if chunk:
-                    first_received = True
-                    silent_cycles = 0
-                    playproc.stdin.write(chunk)
-                    playproc.stdin.flush()
-                    full_audio_bytes.extend(chunk)
-            except queue.Empty:
-                if first_received:
-                    silent_cycles += 1
-                    if silent_cycles >= 4:
-                        break
-                else:
-                    # If no output from pipers in first second, keep waiting a little
-                    if not piper_proc or (piper_proc.poll() is not None):
-                        break
-
-        try:
-            playproc.stdin.close()
-        except Exception:
-            pass
-
-    except Exception as e:
-        print(f"Streaming error: {e}")
-        try:
-            playproc.stdin.close()
-        except Exception:
-            pass
-    finally:
-        playproc.wait(timeout=30)
-
-    wavfile = f'{RECORDINGSPATH}/vrout_{timestamp}.wav'
-    wave_save_file(wavfile, bytes(full_audio_bytes), SAMPLE_RATE_PLAY)
-
-
-def play_pcm(pcm: bytes, SAMPLE_RATE_PLAY: int, DEV: str):
-    """Play raw S16LE mono audio through pipe-play.sh, as speak() does; never raises."""
-    try:
-        playproc = subprocess.Popen(['pipe-play.sh', DEV, f"{SAMPLE_RATE_PLAY}"], stdin=subprocess.PIPE)
-        playproc.communicate(pcm, timeout=5)
-    except Exception:
-        print(traceback.format_exc())
-
-
-def startPiper(args):
-    global piper_proc, piper_out_queue, piper_lock
-
-    if not os.path.isfile(args.piper_model):
-        raise RuntimeError(f"PIPER model not found: {args.piper_model}")
-    if not os.path.isfile(args.piper_json):
-        raise RuntimeError(f"PIPER config not found: {args.piper_json}")
-
-    piper_cmd = [
-        'piper', '--model', args.piper_model,
-        '--config', args.piper_json,
-        '--output_raw'
-    ]
-    print(f"Starting Piper process: {piper_cmd}")
-
-    piper_proc = subprocess.Popen(
-        piper_cmd,
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        bufsize=0
-    )
-    piper_out_queue = queue.Queue()
-    piper_lock = threading.Lock()
-
-    reader = threading.Thread(target=_piper_stdout_reader, daemon=True)
-    reader.start()
-
-    return piper_proc
-from typing import Dict
-import queue
-import threading
-import requests
-import traceback
 
 voice_event_queue = queue.Queue(maxsize=100)
 voice_event_worker_started = False
@@ -361,16 +177,50 @@ def voiceEvent(event: str, input: str, output: str, state: int, config, ctx):
     except queue.Full:
         pass
 
-def startVR():
+class Recognition:
+    """Vosk and the NLU. Imported only here: spoken alerts and the recorder work without
+    vosk and text2num installed (RBP-001-20)."""
+
+    def __init__(self, args, config, rate):
+        from vosk import Model, KaldiRecognizer, SetLogLevel
+        import assistant
+        import rbllm_client
+        self.assistant = assistant
+        self.rbllm = rbllm_client
+        if not args.model:
+            raise ValueError("--model is missing")
+        print("Vosk starting...")
+        model = Model(args.model)
+        print("Recognizer starting...")
+        SetLogLevel(-1)
+        grammar = buildGrammar(config, args.rb_dir)
+        print(grammar)
+        self.rec = KaldiRecognizer(model, rate, grammar)
+
+        # rb-llm is optional: rbvoice never waits for it, a background thread follows its health
+        self.llm = None
+        self.llm_worker = None
+        if args.llm_mode != 'off' and args.llm_url:
+            whitelist = rbllm_client.load_whitelist(
+                args.llm_whitelist or os.path.join(args.rb_dir, "rbvoice-llm-whitelist.json"))
+            self.llm = rbllm_client.RbLlmClient(args.llm_url, config["language"], args.server, args.rb_dir,
+                                                args.llm_deadline, whitelist, config["rules_path"])
+            self.llm.start()
+            self.llm_worker = rbllm_client.LlmWorker(self.llm)
+            print(f"rb-llm {args.llm_mode} mode at {args.llm_url}, deadline {self.llm.deadline_ms} ms")
+
+
+def startVR() -> int:
+    """Runs the functions that are switched on (features.py). Returns the exit status."""
     parser = argparse.ArgumentParser()
     parser.add_argument('--server',  required=True, help='Url server')
     parser.add_argument('--cases',  required=True, help='Language Cases')
     parser.add_argument('--rec', required=True, help='Write Wav recordings here')
-    parser.add_argument('--dev', required=True, help='Bluetooth DEV MAC address')
-    parser.add_argument('--out', required=True, help='Bluetooth DEV MAC address')
-    parser.add_argument('--model',  required=True, help='Path to Vosk model')
-    parser.add_argument('--piper-model', required=True, help='Path to Piper .onnx model')
-    parser.add_argument('--piper-json', required=True, help='Path to Piper .onnx.json config')
+    parser.add_argument('--dev', default='', help='Capture device, for voice recognition and the recorder')
+    parser.add_argument('--out', default='default', help='Playback device')
+    parser.add_argument('--model', default='', help='Path to Vosk model, for voice recognition')
+    parser.add_argument('--piper-model', default='', help='Path to Piper .onnx model, for speech')
+    parser.add_argument('--piper-json', default='', help='Path to Piper .onnx.json config, for speech')
     parser.add_argument('--threshold', type=int, default=150, help='RMS threshold for speech detection')
     parser.add_argument('--trigger-window', type=float, default=8.0,
                         help='Seconds to start speaking after a trigger (push to talk)')
@@ -386,6 +236,10 @@ def startVR():
                         help='RB-01 values rb-llm may see (default <rb-dir>/rbvoice-llm-whitelist.json)')
     parser.add_argument('--alerts', choices=['on', 'off'], default='on',
                         help='on: speak the RB-01 alerts of /alerts (docs/tts-integration.md)')
+    for name, what in (("tts", "speak alerts and replies"), ("vr", "voice recognition"),
+                       ("recorder", "keep cockpit audio in files")):
+        parser.add_argument(f'--{name}', choices=['on', 'off'], default=None,
+                            help=f'{what} (default: {CONF_NAME} in --rb-dir, else on)')
     args = parser.parse_args()
 
     DEV = args.dev
@@ -393,73 +247,95 @@ def startVR():
     SAMPLE_RATE_RECORDING = 16000
     # No real improvements
     #SAMPLE_RATE_RECORDING = 22500
-    SAMPLE_RATE_PLAY = 22500
-    RECORDINGSPATH=args.rec
     RBDIR = args.rb_dir
     TRAILLEN = 50
     THRESHOLD = args.threshold
     # After the RB speaks, audio this much later is dropped too (playback latency, Bluetooth)
     ECHO_GUARD_S = 0.3
+    # Without recognition a recording ends with the silence, or here: a power cut loses at most this much
+    RECORDING_MAX_BYTES = 60 * SAMPLE_RATE_RECORDING * 2
 
-    print("Piper starting...")
-    piper_proc = startPiper(args)
-    start_voice_event_worker()
-
-    print("Vosk starting...")
-    model = Model(args.model)
-    print("Recognizer starting...")
-    SetLogLevel(-1)
-    
-
-    history = []
-    ctx = SessionContext()
-    bridge = None
     with open(args.cases, 'r') as f:
         CONFIG = json.load(f)
-
     CONFIG["base_url"] = args.server
     CONFIG["rules_path"] = os.path.join(args.rb_dir, "rbvoice-aircraft-rules.json")
 
-    # rb-llm is optional: rbvoice never waits for it, a background thread follows its health
-    llm = None
-    llm_worker = None
-    if args.llm_mode != 'off' and args.llm_url:
-        whitelist = load_whitelist(args.llm_whitelist or os.path.join(args.rb_dir, "rbvoice-llm-whitelist.json"))
-        llm = RbLlmClient(args.llm_url, CONFIG["language"], args.server, args.rb_dir, args.llm_deadline,
-                          whitelist, CONFIG["rules_path"])
-        llm.start()
-        llm_worker = LlmWorker(llm)
-        print(f"rb-llm {args.llm_mode} mode at {args.llm_url}, deadline {llm.deadline_ms} ms")
-    beep = beep_pcm(SAMPLE_RATE_PLAY)
+    switches = read_switches(os.path.join(args.rb_dir, CONF_NAME), tts=args.tts, vr=args.vr, recorder=args.recorder)
+    print("Switches: " + " ".join(f"{k.upper()}={'on' if v else 'off'}" for k, v in switches._asdict().items()))
+    recordings = Recordings(args.rec, switches.recorder)
 
+    # Each function starts on its own: one that fails is reported, and the others go on (RBP-001-60)
+    speech = None
+    speech_works = False
+    if switches.tts:
+        print("Piper starting...")
+        speech = Speech(args.piper_model, args.piper_json, DEVOUT, recordings)
+        try:
+            speech.start()
+            speech_works = True
+        except Exception:
+            print(traceback.format_exc())
+            print("SPEECH NOT AVAILABLE: no alert is spoken")
 
+    recognition = None
+    if switches.vr:
+        try:
+            recognition = Recognition(args, CONFIG, SAMPLE_RATE_RECORDING)
+        except Exception:
+            print(traceback.format_exc())
+            print("VOICE RECOGNITION NOT AVAILABLE")
+    rec = recognition.rec if recognition else None
+    llm = recognition.llm if recognition else None
+    llm_worker = recognition.llm_worker if recognition else None
+    ctx = recognition.assistant.SessionContext() if recognition else SimpleNamespace(Context={"last_target": ""})
 
-    #supportedGrammar = extractCommandsFromAirfields(CONFIG,supportedGrammar)
-    stringOfCommands = buildGrammar(CONFIG, args.rb_dir)
-    print(stringOfCommands)
-    #rec.SetWords(True)
-    rec = KaldiRecognizer(model, SAMPLE_RATE_RECORDING, stringOfCommands)
-    #rec.SetGrammar(stringOfCommands)
-    #rec.SetEndpointerDelays(2.0, 0.7, 5.0)
+    # With alerts switched off, or no alert_speech in the case file, a working voice still does not speak them
+    alert_speech = CONFIG.get("alert_speech") or {}
+    speaks_alerts = args.alerts == 'on' and bool(alert_speech) and alert_speech.get("enabled", True)
+
+    # The bridge tells the RB-01 what works: recognition for push to talk, speech for its own alert sounds
+    bridge = BridgeFloat(CONFIG["base_url"], lambda data: control.on_bridge(data))
+    control = VoiceControl(CONFIG.get("wake_word_enabled", True), args.trigger_window, bridge,
+                           {VOICE_RECOGNITION_KEY: recognition is not None, VOICE_TTS_KEY: speech_works and speaks_alerts})
+    if not (speech_works or recognition or switches.recorder):
+        control.publish()
+        if any(switches):
+            print("Nothing that is switched on could start")
+            return 1
+        try:
+            # A wake word left on by the run before would still read as listening
+            if flag(bridge.get().get(VOICE_WAKEWORD_KEY)):
+                bridge.post_now({VOICE_WAKEWORD_KEY: 0})
+        except Exception as e:
+            print(f"Bridge: {e}")
+        print(f"TTS, VR and RECORDER are all off in {CONF_NAME}: nothing to do")
+        return EXIT_ALL_OFF
+
+    start_voice_event_worker()
+    history = []
+    beep = recognition.rbllm.beep_pcm(SAMPLE_RATE_PLAY) if recognition else b""
+
+    def speak(text, timestamp):
+        """Speak when speech is on. A failure is published, and speech is tried again next time."""
+        if speech is not None:
+            spoken = speech.say(text, timestamp)
+            control.set_state(VOICE_TTS_KEY, spoken and speaks_alerts)
+
     startupTime = datetime.now().strftime('%Y%m%d%H%M%S')
-    historyFile = f'{RECORDINGSPATH}/vr_{startupTime}.json'
     welcomePhrase = CONFIG["answers"]["startup"]
     print(welcomePhrase)
-    speak(welcomePhrase,startupTime,SAMPLE_RATE_PLAY, DEVOUT, RECORDINGSPATH)
+    speak(welcomePhrase, startupTime)
 
     # Initialization complete: publish the wake word default on the RB-01 bridge, then follow it.
     # The RB-01 can switch the wake word off and on, and trigger listening (push to talk).
-    bridge = BridgeFloat(CONFIG["base_url"], lambda data: control.on_bridge(data))
-    control = VoiceControl(CONFIG.get("wake_word_enabled", True), args.trigger_window, bridge)
     control.publish()
     bridge.start()
-    if not control.wake_word_enabled:
+    if recognition and not control.wake_word_enabled:
         print("Wake word disabled: listening only after a trigger")
 
     # Spoken alerts: the RB-01 /alerts WebSocket, spoken when nobody is talking (docs/tts-integration.md)
     alert_speaker = None
-    alert_speech = CONFIG.get("alert_speech") or {}
-    if args.alerts == 'on' and alert_speech.get("enabled", True):
+    if speech is not None and args.alerts == 'on' and alert_speech.get("enabled", True):
         alert_speaker = AlertSpeaker(CONFIG["base_url"], alert_speech, load_rule_names(CONFIG["rules_path"]),
                                      load_mapping(RBDIR, CONFIG["base_url"]))
         alert_speaker.start()
@@ -467,14 +343,17 @@ def startVR():
     last_loud = 0.0
 
     def save_history():
-        write_durable(historyFile, json.dumps(history).encode("utf-8"), atomic=True)
+        recordings.history(startupTime, history)
 
     # One capture process for the whole session: restarting it per utterance lost the
     # start of the next one
+    microphone = recognition is not None or switches.recorder
     recorder = Recorder(['pipe-rec.sh', DEV, f"{SAMPLE_RATE_RECORDING}", os.path.join(RBDIR, "noise.prof")])
 
     def after_playback():
         """Drop what was captured while the RB spoke, so it does not hear itself."""
+        if not microphone:
+            return
         time.sleep(ECHO_GUARD_S)
         recorder.discard_pending()
 
@@ -499,7 +378,7 @@ def startVR():
         history.append({"role": "assistant", "content": reply, "timestamp": timestamp,
                         "source": "llm" if job.result.answer else "fallback"})
         save_history()
-        speak(reply, timestamp, SAMPLE_RATE_PLAY, DEVOUT, RECORDINGSPATH)
+        speak(reply, timestamp)
         after_playback()
         return True
 
@@ -514,7 +393,7 @@ def startVR():
         history.append({"role": "assistant", "content": item.text, "timestamp": timestamp, "source": "alert",
                         "alert": {k: item.alert.get(k) for k in ("Id", "Type", "Title", "Tts") if k in item.alert}})
         save_history()
-        speak(item.text, timestamp, SAMPLE_RATE_PLAY, DEVOUT, RECORDINGSPATH)
+        speak(item.text, timestamp)
         after_playback()
         return True
 
@@ -524,10 +403,31 @@ def startVR():
         return (alert_speaker is not None and alert_speaker.pending > 0 and not control.triggered
                 and time.monotonic() - last_loud >= alert_speaker.quiet_s)
 
+    def speaking_event(status):
+        # The RB-01 shows it as "listening to a command": the recorder alone is not
+        if rec is not None:
+            voiceEvent("SPEAKING", "", "", status, CONFIG, ctx)
+
+    def save_input(pcm):
+        timestamp = datetime.now().strftime('%Y%m%d%H%M%S')
+        recordings.wav("vrin", timestamp, pcm, SAMPLE_RATE_RECORDING)
+        return timestamp
+
     try:
+        if not microphone:
+            # Nothing can be heard, so an alert is spoken at once, red first (RBP-001-70)
+            print("No microphone in use: alerts are spoken at once, also over the radio")
+            while True:
+                if not deliver_alerts():
+                    time.sleep(0.1)
         while True:
-            rec.Reset()
-            recorder.ensure_running()
+            if rec is not None:
+                rec.Reset()
+            try:
+                recorder.ensure_running()
+            except OSError as e:
+                # Alerts are still spoken: the loop below ends after a second and tries again
+                print(f"Microphone not started: {e}")
             print("Listening... speak now")
 
             wavInput = b''
@@ -551,7 +451,8 @@ def startVR():
                         last_loud = time.monotonic()
                     # Without the wake word, audio is heard only in a trigger window
                     # (an utterance already started is heard to its end)
-                    listening = control.poll(waitingForSilence > 0)
+                    # The recorder alone keeps everything
+                    listening = control.poll(waitingForSilence > 0) or rec is None
                     # Push to talk drops a pending rb-llm answer: the pilot moved on
                     if control.triggered and llm_worker is not None and llm_worker.pending:
                         llm_worker.cancel()
@@ -565,9 +466,10 @@ def startVR():
                         if(waitingForSilence==0):
                             if(lastSample!=None):
                                 wavInput += lastSample
-                                rec.AcceptWaveform(lastSample)
+                                if rec is not None:
+                                    rec.AcceptWaveform(lastSample)
                                 lastSample = None
-                            voiceEvent("SPEAKING","", "",1, CONFIG,ctx)
+                            speaking_event(1)
                         waitingForSilence = TRAILLEN
                         wavInput += data
                     else:
@@ -576,24 +478,29 @@ def startVR():
                             wavInput += data
                             waitingForSilence = waitingForSilence - 1
                         if(waitingForSilence == 1):
-                            voiceEvent("SPEAKING","", "",0, CONFIG,ctx)
+                            speaking_event(0)
                             waitingForSilence = 0
     
                     lastSample = data
 
-                    if waitingForSilence>0 and rec.AcceptWaveform(data):
+                    if rec is None:
+                        # Recorder without recognition: the silence cuts the files
+                        if wavInput and (waitingForSilence == 0 or len(wavInput) >= RECORDING_MAX_BYTES):
+                            save_input(wavInput)
+                            wavInput = b''
+                            # Already in the file just written
+                            lastSample = None
+                    elif waitingForSilence>0 and rec.AcceptWaveform(data):
                         result = json.loads(rec.Result())
                         text = result.get('text', '').strip()
                         if text:
                             print(f'Recognized: {text}')
                             rec.Reset()
 
-                            timestamp = datetime.now().strftime('%Y%m%d%H%M%S')
-                            wavfile = f'{RECORDINGSPATH}/vrin_{timestamp}.wav'
-                            wave_save_file(wavfile,wavInput,SAMPLE_RATE_RECORDING)
+                            timestamp = save_input(wavInput)
                             wavInput = b''
                             waitingForSilence = 0
-                            voiceEvent("SPEAKING","", "",0, CONFIG,ctx)
+                            speaking_event(0)
 
                             # Use Piper HTTP server for TTS (raw output)
                             history.append({"role": "user", "content": text,"timestamp":timestamp})
@@ -601,16 +508,16 @@ def startVR():
                             triggered = control.triggered
                             control.end_trigger()
                             session = dict(ctx.Context)
-                            reply, nlu = route_utterance(text, ctx, CONFIG, require_wake_word=not triggered)
+                            reply, nlu = recognition.assistant.route_utterance(text, ctx, CONFIG, require_wake_word=not triggered)
                             # Every matcher score, logged with the utterance (docs/llm-integration.md)
                             history[-1]["nlu"] = nlu
                             print(f"NLU {nlu['route']} llm_candidate={nlu['llm_candidate']} {nlu['match']}")
                             # A new utterance for the RB drops a pending rb-llm answer (radio talk does not)
                             if nlu["route"] != "silent" and llm_worker is not None and llm_worker.pending:
                                 llm_worker.cancel()
-                            if should_ask(nlu, llm):
+                            if recognition.rbllm.should_ask(nlu, llm):
                                 # Not sure: rb-llm answers. Beep, keep listening, speak the answer when it comes
-                                llm_worker.submit(text, nlu, session, history, fallback_reply(nlu, reply, CONFIG),
+                                llm_worker.submit(text, nlu, session, history, recognition.rbllm.fallback_reply(nlu, reply, CONFIG),
                                                   entry=history[-1])
                                 nlu["route"] = "llm"
                                 # The keyword guess was not trusted: follow-ups keep the previous topic
@@ -618,7 +525,8 @@ def startVR():
                                 ctx.Context["last_parameter"] = session.get("last_parameter", "")
                                 print(f'rb-llm asked: {text}')
                                 voiceEvent("THINKING", text, "", 1, CONFIG, ctx)
-                                play_pcm(beep, SAMPLE_RATE_PLAY, DEVOUT)
+                                if speech is not None:
+                                    speech.play(beep)
                                 after_playback()
                                 save_history()
                                 break
@@ -627,7 +535,7 @@ def startVR():
                                 voiceEvent("VOICE",text,reply,0, CONFIG,ctx)
                                 timestamp = datetime.now().strftime('%Y%m%d%H%M%S')
                                 history.append({"role": "assistant", "content": reply,"timestamp":timestamp})                                
-                                speak(reply,timestamp,SAMPLE_RATE_PLAY, DEVOUT, RECORDINGSPATH)
+                                speak(reply, timestamp)
                                 after_playback()
                             else:
                                 voiceEvent("VOICE",text,"",0, CONFIG,ctx)
@@ -638,12 +546,22 @@ def startVR():
                             print(f'No text')
                             wavInput = b''
                             waitingForSilence = 0
-                            voiceEvent("SPEAKING","", "",0, CONFIG,ctx)
+                            speaking_event(0)
                     #else:
                     #    print("Partial:", rec.PartialResult())
                 except queue.Empty:
                     # Brief sleep/yield if empty
                     time.sleep(0.001)
+                    # The microphone delivers all the time: a second without audio is a fault. An
+                    # utterance or a trigger window left open would hold back every alert
+                    if waitingForSilence > 0:
+                        print("Microphone silent: utterance closed")
+                        if rec is None:
+                            save_input(wavInput)
+                            wavInput = b''
+                        waitingForSilence = 0
+                        speaking_event(0)
+                    control.poll(False)
                     if not recorder.alive():
                         print("Recording ended, restarting...")
                         break
@@ -662,14 +580,13 @@ def startVR():
         if alert_speaker is not None:
             alert_speaker.stop()
         recorder.stop()
-        # Stop Piper process
-        if piper_proc is not None:
-            piper_proc.terminate()
-            piper_proc.wait()
+        if speech is not None:
+            speech.stop()
+    return 1
 
 
 def main():
-    startVR()
+    sys.exit(startVR())
 
 if __name__ == "__main__":
     main()

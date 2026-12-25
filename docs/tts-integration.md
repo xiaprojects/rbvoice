@@ -50,7 +50,7 @@ Every alert the RB-01 sends on `/alerts` carries `Tts`, a string:
 
 The last row keeps use case 1 working on RB-01 firmware that has not been updated.
 
-The RB-01 mapping text is English only (`ALERT_DEFAULT_LANGUAGE`), while Piper speaks the case file's language. For that reason, rbvoice never reads the RB-01 default text aloud. It replaces it with a localized sentence, or it stays silent. The HMI still chimes and shows the balloon.
+The RB-01 mapping text is English only (`ALERT_DEFAULT_LANGUAGE`), while Piper speaks the case file's language. For that reason, rbvoice never reads the RB-01 default text aloud. It replaces it with a localized sentence, or it stays silent. **A type without a sentence is then announced by nobody:** the RB-01 display shows the balloon, and plays no sound while `voice_tts` says that rbvoice speaks. So every row of the mapping has one, and `test_every_alert_has_a_sentence` checks it. The exceptions are the generic engine rows (spoken from the `Title`) and the radar altimeter heights (sent with `Tts` empty).
 
 Examples:
 

@@ -21,23 +21,43 @@ PIPER_JSON_FILENAME := $(shell basename $(PIPER_JSON))
 all:
 	echo Makefile options
 
-install:
-	# binaries
-	mkdir -p $(VENV_DIR)/bin
-	cp -f *.sh $(VENV_DIR)/bin/
-	cp -f *.py $(VENV_DIR)/bin/
-	cp -f ota/voiceia.version /opt/stratux
-	test -f /boot/firmware/rb/rbvoice-aircraft-rules.json || cp -f rbvoice-aircraft-rules.json /boot/firmware/rb
-	test -f /boot/firmware/rb/rbvoice-llm-whitelist.json || cp -f rbvoice-llm-whitelist.json /boot/firmware/rb
-	test -f /boot/firmware/rb/rbvoice-cases.it.json || cp -f rbvoice-cases.it.json /boot/firmware/rb
-	test -f /boot/firmware/rb/rbvoice-cases.fr.json || cp -f rbvoice-cases.fr.json /boot/firmware/rb
-	test -f /boot/firmware/rb/rbvoice-cases.en.json || cp -f rbvoice-cases.en.json /boot/firmware/rb
-	test -f /boot/firmware/rb/rbvoice-cases.es.json || cp -f rbvoice-cases.es.json /boot/firmware/rb
-	test -f /boot/firmware/rb/rbvoice-cases.de.json || cp -f rbvoice-cases.de.json /boot/firmware/rb
-	chmod 755 $(VENV_DIR)/bin/*.sh
-	cp rbvoice.service /lib/systemd/system
+.PHONY: all stage install deb ota venv venv-tts piper-model vosk-model
+
+# Every file of the product, at its path on the unit. `make install`, the DEB and, through the DEB,
+# the OTA package all take their files from here, so they cannot drift apart
+# (../rb-platform/docs/packaging.md). What a builder may edit goes to defaults/ only:
+# install-defaults.sh copies it to its place when the unit has none.
+DESTDIR ?=
+APP := $(DESTDIR)$(VENV_DIR)
+stage:
+	mkdir -p $(APP)/bin $(APP)/defaults $(DESTDIR)/opt/stratux $(DESTDIR)/lib/systemd/system
+	install -m 755 $(filter-out rbvoice.sh,$(wildcard *.sh)) $(APP)/bin/
+	install -m 644 $(wildcard *.py) $(APP)/bin/
+	install -m 644 rbvoice.sh rbvoice.conf rbvoice-aircraft-rules.json rbvoice-llm-whitelist.json \
+		$(wildcard rbvoice-cases.*.json) $(APP)/defaults/
+	# make -C $(VENV_DIR) venv vosk-model piper-model
+	install -m 644 Makefile $(APP)/
+	install -m 644 ota/voiceia.version $(DESTDIR)/opt/stratux/
+	install -m 644 rbvoice.service $(DESTDIR)/lib/systemd/system/
+
+install: stage
+	$(VENV_DIR)/bin/install-defaults.sh
 	systemctl daemon-reload
 	systemctl enable rbvoice.service
+
+# rbvoice-<release>-all.deb and dist/voiceia-<number>-<date>.tgz
+VERSION = $(shell scripts/getversion.sh)
+DEB_STAGE := build/deb
+deb:
+	rm -rf $(DEB_STAGE)
+	$(MAKE) stage DESTDIR=$(DEB_STAGE)
+	mkdir -p $(DEB_STAGE)/DEBIAN dist
+	sed 's/^Version: .*/Version: $(VERSION)/' debian/control.dpkg > $(DEB_STAGE)/DEBIAN/control
+	for f in preinst postinst prerm; do install -m 755 debian/$$f.dpkg $(DEB_STAGE)/DEBIAN/$$f || exit 1; done
+	dpkg-deb --root-owner-group -Zxz -b $(DEB_STAGE) dist/rbvoice-$(VERSION)-all.deb
+
+ota: deb
+	ota/build_ota.sh dist/rbvoice-$(VERSION)-all.deb dist
 
 # Optional: rb-llm on this same Pi (docs/llm-integration.md, Phase 5). Needs rb-llm checked out at
 # RBLLM_DIR with `make llama model` done there, and `make install` done here first. rbvoice does not
@@ -67,6 +87,15 @@ venv:
 	$(PYTHON) -m pip install --upgrade pip
 	$(PIP) install text2num
 	$(PIP) install vosk
+	$(PIP) install piper-tts
+	chown pi $(VENV_DIR)
+
+# Spoken alerts only: no Vosk, no text2num, no speech model (RBP-001-20)
+venv-tts:
+	mkdir -p $(VENV_DIR)
+	python3 -m venv $(VENV_DIR)
+	$(PYTHON) -m pip install --upgrade pip
+	$(PIP) install requests
 	$(PIP) install piper-tts
 	chown pi $(VENV_DIR)
 
