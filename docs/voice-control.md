@@ -21,7 +21,7 @@ or a shell can read and change them.
 | `voice_wakeword` | `1` / `0` | `1`: answer after a wake word. `0`: listen only after a trigger. |
 | `voice_trigger` | `1` / `0` | Write `1` to start listening. rbvoice writes `0` back when it stops listening, so the value also shows whether rbvoice is listening now. |
 | `voice_recognition` | `1` / `0` | Written by rbvoice only. `1`: voice recognition is running. `0`: it is off or could not start, so push to talk does nothing. |
-| `voice_tts` | `1` / `0` | Written by rbvoice only. `1`: alerts and replies are spoken. `0`: they are not, because speech is off or failed. |
+| `voice_tts` | `1` / `0` | Written by rbvoice only. `1`: alerts are spoken. `0`: they are not, because speech is off or failed, or alerts are switched off (`ALERTS=off` in `rbvoice.sh`, or `alert_speech` missing or not enabled in the case file). The RB-01 display then plays its own alert sounds. |
 
 Reading the last two:
 

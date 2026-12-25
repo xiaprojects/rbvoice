@@ -309,6 +309,13 @@ def no_sound_card(tmp):
     return run
 
 
+def alerts_off(tmp):
+    """The voice works and answers commands, but ALERTS=off in rbvoice.sh."""
+    run = Run(tmp, conf_of(1, 1, 0), OLD_ARGS[:-1] + ("off",))
+    run.wait(lambda: any(reply in run.said() for reply in run.replies()))
+    return run
+
+
 def piper_dies(tmp):
     run = Run(tmp, conf_of(1, 0, 0), vosk=False, engine="dies_once")
     use(run, True, False, False)
@@ -317,7 +324,7 @@ def piper_dies(tmp):
 
 SCENARIOS = {f"{int(t)}{int(v)}{int(r)}": combination((t, v, r)) for t, v, r in COMBINATIONS}
 SCENARIOS.update({f.__name__: f for f in (tts_only, before_update, no_piper, no_vosk, no_microphone,
-                                         microphone_hangs, no_disk, no_sound_card, piper_dies)})
+                                         microphone_hangs, no_disk, no_sound_card, alerts_off, piper_dies)})
 
 
 @pytest.fixture(scope="module")
@@ -422,3 +429,10 @@ def test_without_a_sound_card_commands_work(runs):
 def test_piper_is_started_again(runs):
     run = runs("piper_dies")
     assert run.said()[-1] == "first alert" and len(run.said()) == 2, run.text()
+
+
+# The RB-01 plays its own alert sounds unless voice_tts is 1
+def test_with_alerts_off_the_voice_does_not_claim_them(runs):
+    run = runs("alerts_off")
+    assert any(reply in run.said() for reply in run.replies()), run.text()
+    assert run.rb.bridge["voice_tts"] == 0 and run.rb.bridge["voice_recognition"] == 1, run.text()

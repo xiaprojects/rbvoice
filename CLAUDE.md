@@ -90,7 +90,7 @@ Then route the test phrases with `voicetest.py … --phrases` (text mode). The m
 TTS, VR and RECORDER are switched one by one in `/boot/firmware/rb/rbvoice.conf` (`docs/modular-voice.md`, rb-platform RBP-001). A missing file or line means on, so an old installation keeps its behaviour. Keep these rules:
 - `vosk`, `assistant` and `rbllm_client` are imported only by `Recognition` in `rbvoice.py`. Nothing at the top of `rbvoice.py`, `speech.py`, `alerts.py`, `bridge.py`, `recording.py` or `features.py` may import them.
 - Files are written only through `recording.Recordings`, which is silent when the recorder is off and never raises.
-- `speech.Speech.say()` never raises and never waits for ever. It returns whether the text was spoken, and the result goes to the bridge as `voice_tts`.
+- `speech.Speech.say()` never raises and never waits for ever. It returns whether the text was spoken, and the result goes to the bridge as `voice_tts`, which is 0 also when alerts are switched off.
 - Without recognition `rec` is `None` in the audio loop, and the silence cuts the recordings. Without recognition and recorder there is no microphone, and alerts are spoken at once.
 
 ### Audio loop: `rbvoice.py`
@@ -109,7 +109,7 @@ Per utterance:
 **Spoken alerts** (`alerts.py`, plan and RB-01 contract in `docs/tts-integration.md`). `AlertSpeaker` follows the RB-01 `/alerts` WebSocket (one JSON alert per new alert, nothing on connect) and queues a text per alert:
 - `Tts: ""` is silence (RB-01 switch off);
 - any other `Tts` that is not the `alertsMapping.json` `Text` of its `Type` is spoken as is;
-- the RB-01 default text, or no `Tts` key, is replaced by the case file's `alert_speech` sentence for the type, or for the engine rule in the `Title` (`"OILAVG yellow 110"`, written by roastbeef `main/ems.go`). Without either, the alert is silent.
+- the RB-01 default text, or no `Tts` key, is replaced by the case file's `alert_speech` sentence for the type, or for the engine rule in the `Title` (`"OILAVG yellow 110"`, written by roastbeef `main/ems.go`). Without either, the alert is silent, on the RB-01 display too: every new row of `alertsMapping.json` needs a sentence in all five case files, and a copy of the mapping in `tests/fixtures/`.
 
 The queue speaks red first, keeps one entry per `Id`, and drops entries older than `max_age_s`. The audio loop speaks an alert only when no utterance or push-to-talk window is open and the microphone has stayed under `--threshold` for `quiet_s`. The level is measured on every chunk, even when not listening, so radio calls postpone alerts. `--alerts off` (`ALERTS` in `rbvoice.sh`) disables the feature.
 

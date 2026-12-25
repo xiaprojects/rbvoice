@@ -1,8 +1,8 @@
 # Spoken alerts, voice recognition and recording on separate switches
 
 Status: **built** (code and automated tests), 2026-12-24. Not tried on a Pi yet. Requirement:
-`rb-platform` `requirements/RBP-001-modular-voice.md`. RBP-001-30 also needs a change in
-`roastbeef`, see [below](#what-rb-01-has-to-do).
+`rb-platform` `requirements/RBP-001-modular-voice.md`. The `roastbeef` side is
+[below](#what-rb-01-does).
 
 ## The switches
 
@@ -55,27 +55,32 @@ these functions already (owner, 2026-12-24). `make install` and the DEB write th
    a full disk no longer hold back the others. All functions share one process, so a crash
    inside Vosk, or running out of memory, still stops everything until systemd restarts it.
 
-## What RB-01 has to do
+## What RB-01 does
 
 Recorded in `roastbeef` as `docs/tech-debt/voice-ptt-availability.md` and `voice-off-alert-sound.md`.
 
 rbvoice publishes two bridge keys, `voice_recognition` and `voice_tts`
-([voice-control.md](voice-control.md#bridge-keys)). Until `roastbeef` reads them:
+([voice-control.md](voice-control.md#bridge-keys)). Built in `roastbeef` on 2026-12-24, branch
+`rbp-001-voice-tech-debt`, not released:
 
-- **Push to talk:** the voice page still shows the button with VR off. A press is released at once,
-  so it does not stay on LISTENING, but it is still offered. RBP-001-30 is met only when the page
-  hides it.
-- **Safety, needs a decision: with TTS off an alert can be silent.** The RB-01 display does not
-  play the sound of an alert that carries a text to speak, because it expects rbvoice to speak it
-  (RB-HLR-ALR-350). It does so also when TTS is off here, or when speech has failed. The display
-  could play the sound unless `voice_tts` is 1. Until then the pilot must switch off
-  `Alerts_Tts`, or switch on "Alert Sounds with Voice", on the RB-01.
+- **Push to talk** on the voice page is red and does nothing with VR off, or without rbvoice (RBP-001-30).
+- **Alert sounds:** the display plays the sound of an alert unless `voice_tts` is 1 (RB-HLR-ALR-350). So
+  `voice_tts` is 0 also when the voice works but does not speak the alerts: `ALERTS=off`, or an
+  `alert_speech` missing or not enabled in the case file.
+- **Every alert needs a sentence here.** The display stays silent for an alert it expects rbvoice to
+  speak, so a type without a sentence is announced by nobody. `test_every_alert_has_a_sentence` checks
+  it against `tests/fixtures/alertsMapping.json`.
+
+With an RB-01 from before this, and TTS off, the pilot must switch off `Alerts_Tts`, or switch on
+"Alert Sounds with Voice", on the RB-01.
 
 ## Still open
 
+- A crash: `voice_tts` stays 1, and the RB-01 keeps its alerts silent until rbvoice is back. It needs
+  a heartbeat, a counter that changes. Not built, by the owner's choice of 2026-12-24.
 - On a Pi: one alert spoken without a USB microphone, memory and start time with TTS only.
 - An update keeps `rbvoice.sh`, the case files and the rules of the unit, so new sentences and rules
-  do not arrive with it: they wait in `/opt/addons/rbvoice/defaults/`. An older OTA package replaced
+  do not arrive with it: copy them from `/opt/addons/rbvoice/defaults/`. An older OTA package replaced
   them. It still replaces `pipe-rec.sh` and `pipe-play.sh`, which PipeWire users swap by hand.
 - RB-08 pilot manual: [choose-voice-functions.md](choose-voice-functions.md), and chapter 7.1, which
   says that recording is always on.

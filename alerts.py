@@ -14,7 +14,8 @@ Which text is spoken (alert_text):
 - "Tts" equal to the mapping Text (the RB-01 default), or no "Tts" key at all (an RB-01 from before
   the field): the case file's localized sentence for the alert type, else for the engine rule in the
   Title ("OILAVG yellow 110", written by roastbeef main/ems.go). Without one, nothing is said: the
-  mapping text is English only, and the HMI still chimes and shows the balloon.
+  mapping text is English only. The HMI shows the balloon without a sound, so every type needs a
+  sentence (tests/test_alerts.py).
 
 AlertSpeaker keeps the texts waiting for a quiet moment: red before yellow before the rest, one per
 alert Id, at most QUEUE_MAX, none older than max_age_s. The audio loop decides when it is quiet.

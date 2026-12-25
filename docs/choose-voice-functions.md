@@ -9,10 +9,11 @@
 > speaks an alert. With voice recognition off it cannot hear, so it speaks at once, also while a
 > controller or another pilot is talking. You can miss part of a call, or a clearance.
 
-> **WARNING: with spoken alerts off, an alert can make no sound at all.**
-> The RB-01 display stays silent for an alert that it expects RB-08 to speak. If you switch `TTS`
-> off, also switch off `Alerts_Tts` in the RB-01 settings, or switch on "Alert Sounds with Voice".
-> Then trigger a test alert on the ground and check that you hear it.
+> **WARNING: check on the ground that you hear the alerts.**
+> With `TTS` off, the RB-01 display plays its own alert sounds, if "Alert Sounds" is on. An RB-01 with
+> older software stays silent: switch off `Alerts_Tts` in its settings, or switch on "Alert Sounds with
+> Voice". If RB-08 stops working in flight, the display can stay silent too. Trigger a test alert after
+> every change and check that you hear it.
 
 RB-08 has three functions. Switch each one on or off, as you need.
 
@@ -33,7 +34,7 @@ are on until you change them, **the recorder too: tell everyone on board that th
 | Only to hear the alerts | on | off | off | Alerts can talk over the radio |
 | Alerts and voice commands | on | on | off | Alerts wait for a quiet moment |
 | The same, with recordings | on | on | on | Tell everyone on board that they are recorded |
-| Commands without a voice in the headset | off | on | off | **No alert is spoken.** Read the second warning above |
+| Commands without a voice in the headset | off | on | off | **No alert is spoken**, the RB-01 plays its sounds. Read the second warning above |
 
 ## Before the first flight with spoken alerts only
 

@@ -14,7 +14,8 @@ Voice owns four keys:
   when the listening window closes, so the value also tells the HMI whether voice is listening.
 - VOICE_RECOGNITION_KEY: 1 = voice recognition is running, 0 = it is off or could not start, so
   push to talk does nothing.
-- VOICE_TTS_KEY: 1 = alerts and replies are spoken, 0 = they are not, by choice or by a fault.
+- VOICE_TTS_KEY: 1 = alerts are spoken, 0 = they are not, by choice or by a fault. The RB-01 plays its
+  own alert sounds unless it is 1, so it is 0 also when only the replies are spoken.
 The RB-01 only reads the last two. The map lives in its memory, so they are written again when a
 restarted RB-01 has lost them. They are the last known state, not proof that rbvoice still runs.
 

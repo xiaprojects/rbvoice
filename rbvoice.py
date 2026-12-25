@@ -289,10 +289,14 @@ def startVR() -> int:
     llm_worker = recognition.llm_worker if recognition else None
     ctx = recognition.assistant.SessionContext() if recognition else SimpleNamespace(Context={"last_target": ""})
 
+    # With alerts switched off, or no alert_speech in the case file, a working voice still does not speak them
+    alert_speech = CONFIG.get("alert_speech") or {}
+    speaks_alerts = args.alerts == 'on' and bool(alert_speech) and alert_speech.get("enabled", True)
+
     # The bridge tells the RB-01 what works: recognition for push to talk, speech for its own alert sounds
     bridge = BridgeFloat(CONFIG["base_url"], lambda data: control.on_bridge(data))
     control = VoiceControl(CONFIG.get("wake_word_enabled", True), args.trigger_window, bridge,
-                           {VOICE_RECOGNITION_KEY: recognition is not None, VOICE_TTS_KEY: speech_works})
+                           {VOICE_RECOGNITION_KEY: recognition is not None, VOICE_TTS_KEY: speech_works and speaks_alerts})
     if not (speech_works or recognition or switches.recorder):
         control.publish()
         if any(switches):
@@ -314,7 +318,8 @@ def startVR() -> int:
     def speak(text, timestamp):
         """Speak when speech is on. A failure is published, and speech is tried again next time."""
         if speech is not None:
-            control.set_state(VOICE_TTS_KEY, speech.say(text, timestamp))
+            spoken = speech.say(text, timestamp)
+            control.set_state(VOICE_TTS_KEY, spoken and speaks_alerts)
 
     startupTime = datetime.now().strftime('%Y%m%d%H%M%S')
     welcomePhrase = CONFIG["answers"]["startup"]
@@ -330,7 +335,6 @@ def startVR() -> int:
 
     # Spoken alerts: the RB-01 /alerts WebSocket, spoken when nobody is talking (docs/tts-integration.md)
     alert_speaker = None
-    alert_speech = CONFIG.get("alert_speech") or {}
     if speech is not None and args.alerts == 'on' and alert_speech.get("enabled", True):
         alert_speaker = AlertSpeaker(CONFIG["base_url"], alert_speech, load_rule_names(CONFIG["rules_path"]),
                                      load_mapping(RBDIR, CONFIG["base_url"]))
