@@ -118,7 +118,8 @@
     "autopilotNone": "kein Ziel gesetzt",
     "autopilotNoGps": "GPS-Position nicht verfügbar",
     "autopilotError": "Autopilot nicht verfügbar",
-    "radioNotFound": "ich habe die Frequenz nicht verstanden, nenne mir die Zahl oder den Namen der Station"
+    "radioNotFound": "ich habe die Frequenz nicht verstanden, nenne mir die Zahl oder den Namen der Station",
+    "notAvailable": "nicht verfügbar"
   },
   "numbers": {
     "main_words": [
@@ -241,7 +242,8 @@
           "path": "/getTraffic",
           "method": "",
           "json_path": "",
-          "reply_template": "Gemeldeter Verkehr {TrafficCount}, der nächste ist {TrafficLocation} Uhr, {TrafficDistance:.0f} Kilometer entfernt"
+          "reply_template": "Gemeldeter Verkehr {TrafficCount}, der nächste ist {TrafficLocation} Uhr, {TrafficDistance:.0f} Kilometer entfernt",
+          "reply_template_nodirection": "Gemeldeter Verkehr {TrafficCount}, der nächste ist {TrafficDistance:.0f} Kilometer entfernt, relative Position nicht verfügbar"
         }
       }
     },
@@ -687,13 +689,17 @@
         "funkfrequenz": "radio",
         "frequenz": "radio"
       },
+      "order_words": ["setz", "ändere", "wechsle", "wähle"],
+      "state_words": ["eingestellt", "gesetzt", "aktiv", "aktive", "aktuell", "aktuelle", "gewählt", "standby", "jetzt"],
       "endpoints": {
         "radio": {
           "path": "/radio",
           "frequencies_path": "/settings/db.frequencies.json",
           "method": "",
           "json_path": "",
-          "reply_template": "Frequenz {FrequencyStandby} {LabelStandby} eingestellt"
+          "reply_template": "Frequenz {FrequencyStandby} {LabelStandby} eingestellt",
+          "reply_template_read": "Funk aktiv auf {FrequencyActive} {LabelActive}, Standby {FrequencyStandby} {LabelStandby}",
+          "reply_template_station": "Die Frequenz von {LabelStation} ist {FrequencyStation}"
         }
       }
     },
@@ -713,7 +719,8 @@
           "path": "/settings/db.airfields.json",
           "method": "",
           "json_path": "",
-          "reply_template": "{name} gefunden, Höhe {Ele} Fuß, Funkfrequenz {freq}, {POIDISTANCE:.1f} Kilometer entfernt, Richtung {POIBEARING:.0f} Grad"
+          "reply_template": "{name} gefunden, Höhe {Ele} Fuß, Funkfrequenz {freq}, {POIDISTANCE:.1f} Kilometer entfernt, Richtung {POIBEARING:.0f} Grad",
+          "reply_template_nogps": "{name} gefunden, Höhe {Ele} Fuß, Funkfrequenz {freq}"
         }
       }
     },
