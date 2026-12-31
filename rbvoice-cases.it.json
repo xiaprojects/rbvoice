@@ -113,7 +113,8 @@
     "autopilotNone": "nessuna destinazione impostata",
     "autopilotNoGps": "posizione GPS non disponibile",
     "autopilotError": "autopilota non disponibile",
-    "radioNotFound": "non ho capito la frequenza, dimmi il numero o il nome della stazione"
+    "radioNotFound": "non ho capito la frequenza, dimmi il numero o il nome della stazione",
+    "notAvailable": "dato non disponibile"
   },
   "numbers": {
     "main_words": [
@@ -294,7 +295,8 @@
           "path": "/getTraffic",
           "method": "",
           "json_path": "",
-          "reply_template": "Sono stati riportati {TrafficCount} traffici, il più vicino è {TrafficLocation} e dista {TrafficDistance:.0f} chilometri"
+          "reply_template": "Sono stati riportati {TrafficCount} traffici, il più vicino è {TrafficLocation} e dista {TrafficDistance:.0f} chilometri",
+          "reply_template_nodirection": "Sono stati riportati {TrafficCount} traffici, il più vicino dista {TrafficDistance:.0f} chilometri, posizione relativa non disponibile"
         }
       }
     },
@@ -779,13 +781,17 @@
         "frequenza radio": "radio",
         "radio frequenza": "radio"
       },
+      "order_words": ["cambia", "seleziona", "sintonizza"],
+      "state_words": ["impostata", "attiva", "attuale", "corrente", "inserita", "selezionata", "sintonizzata", "standby", "stand", "by", "adesso", "ora"],
       "endpoints": {
         "radio": {
           "path": "/radio",
           "frequencies_path": "/settings/db.frequencies.json",
           "method": "",
           "json_path": "",
-          "reply_template": "Frequenza {FrequencyStandby} {LabelStandby} impostata"
+          "reply_template": "Frequenza {FrequencyStandby} {LabelStandby} impostata",
+          "reply_template_read": "Radio attiva su {FrequencyActive} {LabelActive}, in standby {FrequencyStandby} {LabelStandby}",
+          "reply_template_station": "La frequenza di {LabelStation} è {FrequencyStation}"
         }
       }
     },
@@ -805,7 +811,8 @@
           "path": "/settings/db.airfields.json",
           "method": "",
           "json_path": "",
-          "reply_template": "Trovato {name}, altitudine {Ele} piedi, frequenza radio: {freq}, dista {POIDISTANCE:.1f} chilometri, direzione {POIBEARING:.0f} gradi"
+          "reply_template": "Trovato {name}, altitudine {Ele} piedi, frequenza radio: {freq}, dista {POIDISTANCE:.1f} chilometri, direzione {POIBEARING:.0f} gradi",
+          "reply_template_nogps": "Trovato {name}, altitudine {Ele} piedi, frequenza radio: {freq}"
         }
       }
     },

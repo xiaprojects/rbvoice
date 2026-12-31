@@ -116,7 +116,8 @@
     "autopilotNone": "no destination set",
     "autopilotNoGps": "GPS position not available",
     "autopilotError": "autopilot not available",
-    "radioNotFound": "I did not understand the frequency, tell me the number or the station name"
+    "radioNotFound": "I did not understand the frequency, tell me the number or the station name",
+    "notAvailable": "not available"
   },
   "numbers": {
     "main_words": [
@@ -225,7 +226,8 @@
           "path": "/getTraffic",
           "method": "",
           "json_path": "",
-          "reply_template": "{TrafficCount} traffic reported, the nearest is {TrafficLocation} o'clock, {TrafficDistance:.0f} kilometers away"
+          "reply_template": "{TrafficCount} traffic reported, the nearest is {TrafficLocation} o'clock, {TrafficDistance:.0f} kilometers away",
+          "reply_template_nodirection": "{TrafficCount} traffic reported, the nearest is {TrafficDistance:.0f} kilometers away, relative position not available"
         }
       }
     },
@@ -668,13 +670,17 @@
         "radio frequency": "radio",
         "frequency": "radio"
       },
+      "order_words": ["put", "change", "switch", "select"],
+      "state_words": ["set", "active", "current", "selected", "tuned", "standby", "stand", "by", "now"],
       "endpoints": {
         "radio": {
           "path": "/radio",
           "frequencies_path": "/settings/db.frequencies.json",
           "method": "",
           "json_path": "",
-          "reply_template": "Frequency {FrequencyStandby} {LabelStandby} set"
+          "reply_template": "Frequency {FrequencyStandby} {LabelStandby} set",
+          "reply_template_read": "Radio active on {FrequencyActive} {LabelActive}, standby {FrequencyStandby} {LabelStandby}",
+          "reply_template_station": "The frequency of {LabelStation} is {FrequencyStation}"
         }
       }
     },
@@ -694,7 +700,8 @@
           "path": "/settings/db.airfields.json",
           "method": "",
           "json_path": "",
-          "reply_template": "Found {name}, elevation {Ele} feet, radio frequency {freq}, {POIDISTANCE:.1f} kilometers away, bearing {POIBEARING:.0f} degrees"
+          "reply_template": "Found {name}, elevation {Ele} feet, radio frequency {freq}, {POIDISTANCE:.1f} kilometers away, bearing {POIBEARING:.0f} degrees",
+          "reply_template_nogps": "Found {name}, elevation {Ele} feet, radio frequency {freq}"
         }
       }
     },

@@ -13,6 +13,7 @@ from typing import Dict, Any, Optional, Tuple, List
 import traceback
 import time
 from RuleEvaluator import RuleEvaluator
+from flightdata import SITUATION_PATH, read_flight_data
 from math import radians, sin, cos, sqrt, atan2, degrees
 from text_to_num import text2num
 
@@ -414,6 +415,15 @@ def detect_parameter(text: str, component: Optional[str], components_cfg: Dict[s
 
     return None, normalize_text(original_text), 0
 
+# A case file from before "notAvailable" (an update never replaces the case files of a unit)
+NOT_AVAILABLE = {"it": "dato non disponibile", "en": "not available", "fr": "donnée non disponible",
+                 "es": "dato no disponible", "de": "nicht verfügbar"}
+
+
+def not_available(config: Dict) -> str:
+    return config['answers'].get('notAvailable') or NOT_AVAILABLE.get(config.get('language'), NOT_AVAILABLE["en"])
+
+
 def handle_traffic(context: str, component: str, action: str, parameter: str, text: str, config: Dict,ctx: SessionContext) -> str:
     comp_cfg = config['components'][component]
     base_url = config['base_url'].rstrip('/')
@@ -430,12 +440,11 @@ def handle_traffic(context: str, component: str, action: str, parameter: str, te
     resp.raise_for_status()
     data = resp.json()
 
-    urlSituation = f"{base_url}/getSituation"
-    mySituation = requests.get(urlSituation, timeout=60.0)
-    mySituation.raise_for_status()
-    mySituationData = mySituation.json()
-
     if(len(data)>0):
+        flight = read_flight_data(base_url)
+        if not flight.has_position():
+            return config["answers"]["autopilotNoGps"]
+        mySituationData = flight.situation
         ctx.Context["TrafficCount"]=len(data)
         mostNearbyDistance = 0
         mostNearbyTraffic = None
@@ -449,6 +458,11 @@ def handle_traffic(context: str, component: str, action: str, parameter: str, te
 
         if mostNearbyTraffic != None:
             dist, bearing = gps_distance_bearing(mySituationData["GPSLatitude"], mySituationData["GPSLongitude"], mostNearbyTraffic["Lat"], mostNearbyTraffic["Lng"])
+            ctx.Context["TrafficDistance"]=int(dist)
+            if not (flight.is_available("GPSTrueCourse") and flight.is_available("BaroPressureAltitude")):
+                # Above or below, and the clock, need the own altitude and track
+                template = comp_cfg['endpoints'][component].get('reply_template_nodirection')
+                return template.format(**ctx.Context) if template else not_available(config)
             clockInt = (12+int((bearing-mySituationData["GPSTrueCourse"])/30))%12
             if mostNearbyTraffic["Alt"]>mySituationData["BaroPressureAltitude"]:
                 ctx.Context["TrafficLocation"]=config["answers"]["trafficAbove"]
@@ -456,7 +470,6 @@ def handle_traffic(context: str, component: str, action: str, parameter: str, te
                 ctx.Context["TrafficLocation"]=config["answers"]["trafficBelow"]
 
             ctx.Context["TrafficLocation"]=ctx.Context["TrafficLocation"]+" "+config["answers"]["trafficClock"]+f" {clockInt}"
-            ctx.Context["TrafficDistance"]=int(dist)
             template = comp_cfg['endpoints'][component]['reply_template']
             print(f"U {template}::{ctx.Context}")
             return template.format(**ctx.Context)
@@ -569,6 +582,65 @@ def find_frequency_by_name(text: str, known: List[dict], base_url: str) -> Optio
     return candidates[0]
 
 
+# With one of these in the sentence it is not clear that the pilot orders something
+NEGATIONS = {"non", "not", "don", "ne", "pas", "no", "nicht"}
+
+
+def spoken_words(text: str, config: Dict) -> List[str]:
+    return normalize_text(apply_aliases(text, config.get('aliases', {}))).split()
+
+
+def phrase_position(phrase: str, words: List[str]) -> int:
+    """Where the phrase is spoken, whole words and exact; -1 if it is not."""
+    wanted = normalize_text(phrase).split()
+    for i in range(len(words) - len(wanted) + 1):
+        if wanted and words[i:i + len(wanted)] == wanted:
+            return i
+    return -1
+
+
+def keyword_word_position(words: List[str], component: str, config: Dict, parameter: Optional[str] = None) -> int:
+    """The first word that is, or nearly is, a word of a keyword of the component; -1 without one."""
+    skip_words = config.get('skip_words', [])
+    keyword_words = {w for kw, p in config['components'][component]['keywords'].items()
+                     if parameter in (None, p) for w in normalize_text(kw).split() if w not in skip_words}
+    for i, w in enumerate(words):
+        if any(difflib.SequenceMatcher(None, w, k).ratio() >= LEFTOVER_WORD_MIN for k in keyword_words):
+            return i
+    return -1
+
+
+def is_radio_order(raw_text: str, config: Dict) -> bool:
+    """Whether the pilot orders to set the frequency: only then the radio is written.
+    detect_action is not enough: it is fuzzy ("impostata" is "imposta" for it) and its default is a
+    question. An order has its verb, exact, before the word "frequency", and no question word."""
+    words = spoken_words(raw_text, config)
+    if NEGATIONS & set(words) or any(phrase_position(p, words) >= 0 for p in config['actions']['GET']):
+        return False
+    keyword = keyword_word_position(words, "radio", config)
+    verbs = config['actions']['SET'] + config['components']['radio'].get('order_words', [])
+    return any(0 <= phrase_position(v, words) < keyword for v in verbs)
+
+
+def radio_set_reply(config: Dict, ctx: SessionContext) -> str:
+    """The frequencies RB-01 has set now."""
+    endpoint_cfg = config['components']['radio']['endpoints']['radio']
+    resp = requests.get(config['base_url'].rstrip('/') + endpoint_cfg['path'], timeout=60.0)
+    resp.raise_for_status()
+    radios = resp.json()
+    values = {}
+    for side in ("Active", "Standby"):
+        frequency = str(radios[0].get(f"Frequency{side}") or "") if radios else ""
+        if not re.fullmatch(r"\d{3}\.\d{2,3}", frequency):
+            return not_available(config)
+        label = str(radios[0].get(f"Label{side}") or "").strip()
+        values[f"Frequency{side}"] = frequency
+        values[f"Label{side}"] = "" if label == "---" else label
+    template = endpoint_cfg.get('reply_template_read',
+                                "{FrequencyActive} {LabelActive}, standby {FrequencyStandby} {LabelStandby}")
+    return template.format(**values)
+
+
 def handle_radio(context: str, component: str, action: str, parameter: str, text: str, config: Dict,ctx: SessionContext) -> str:
     #imposta frequenza radio centodicotto decimali centocinquanta
     #imposta frequenza radio perugia approach
@@ -582,23 +654,39 @@ def handle_radio(context: str, component: str, action: str, parameter: str, text
     path = comp_cfg['endpoints'][component]['path']
     template = comp_cfg['endpoints'][component]['reply_template']
 
+    # Only an order writes: everything below that is not a SET answers and returns
+    station_template = comp_cfg['endpoints'][component].get('reply_template_station', "{LabelStation} {FrequencyStation}")
     known = known_frequencies(config)
     frequency = parse_frequency(text,config["language"],config["numbers"])
     if is_com_frequency(frequency):
         label = next((k["name"] for k in known if k["freq"] == frequency), "")
+        if action != "SET":
+            if not label:
+                return radio_set_reply(config, ctx)
+            return station_template.format(FrequencyStation=frequency, LabelStation=label)
     else:
         # No frequency spoken: try the known frequency names. Only one word of the keyword
         # ("frequenza radio") is removed upstream, so drop the remaining keyword words first.
         # Numbers never name a station: "cinque" alone must not match "Massa Cinquale"
         keyword_words = {w for kw in comp_cfg['keywords'] for w in normalize_text(kw).split()}
         decimal_markers = {m.lower() for m in config["numbers"]["main_words"]}
+        # The verbs and the words about the radio itself ("impostata", "active") name no station either
+        phrases = comp_cfg.get('order_words', []) + config['actions']['SET']
+        if action != "SET":
+            phrases = phrases + config['actions']['GET'] + config['actions']['DEL'] + comp_cfg.get('state_words', [])
+        other_words = {w for p in phrases for w in normalize_text(p).split()}
         name_text = " ".join(w for w in normalize_text(text).split()
-                             if w not in keyword_words and w not in decimal_markers and not is_number_word(w, config["language"]))
+                             if w not in keyword_words and w not in decimal_markers and w not in other_words
+                             and not is_number_word(w, config["language"]))
+        if action != "SET" and not name_text:
+            return radio_set_reply(config, ctx)
         match = find_frequency_by_name(name_text, known, base_url)
         if match is None:
             return config['answers']['radioNotFound']
         frequency = match["freq"]
         label = match["name"]
+        if action != "SET":
+            return station_template.format(FrequencyStation=frequency, LabelStation=label)
     ctx.Context["FrequencyStandby"] = frequency
     ctx.Context["LabelStandby"] = label
 
@@ -647,16 +735,15 @@ def autopilot_reply(target: dict, template_key: str, config: Dict, ctx: SessionC
     ctx.Context["Cmt"] = cmt
     ctx.Context["DestinationName"] = cmt.split(",")[0].strip()
 
-    mySituation = requests.get(f"{base_url}/getSituation", timeout=60.0)
-    mySituation.raise_for_status()
-    mySituationData = mySituation.json()
-    if not mySituationData.get("GPSFixQuality"):
+    flight = read_flight_data(base_url)
+    mySituationData = flight.situation
+    if not flight.has_position():
         return f"{ctx.Context['DestinationName']}, {config['answers']['autopilotNoGps']}"
 
     dist, bearing = gps_distance_bearing(mySituationData["GPSLatitude"], mySituationData["GPSLongitude"], target["Lat"], target["Lon"])
     ctx.Context["NMToDestination"] = dist / KM_PER_NM
     ctx.Context["BearingToDestination"] = bearing
-    groundSpeed = mySituationData.get("GPSGroundSpeed", 0)  # knots
+    groundSpeed = mySituationData["GPSGroundSpeed"] if flight.is_available("GPSGroundSpeed") else 0  # knots
     if groundSpeed >= AUTOPILOT_MIN_GROUND_SPEED:
         ctx.Context["MinutesToDestination"] = 60.0 * ctx.Context["NMToDestination"] / groundSpeed
     elif template_key == "reply_template":
@@ -917,10 +1004,11 @@ def handle_airfields(context: str, component: str, action: str, parameter: str, 
                 template = comp_cfg['endpoints']['find']['reply_template']
 
 
-                urlSituation = f"{base_url}/getSituation"
-                mySituation = requests.get(urlSituation, timeout=60.0)
-                mySituation.raise_for_status()
-                mySituationData = mySituation.json()
+                flight = read_flight_data(base_url)
+                if not flight.has_position():
+                    template = comp_cfg['endpoints']['find'].get('reply_template_nogps', "{name}")
+                    return f"{template.format(**ctx.Context)}, {config['answers']['autopilotNoGps']}"
+                mySituationData = flight.situation
                 dist, bearing = gps_distance_bearing(mySituationData["GPSLatitude"], mySituationData["GPSLongitude"], best_match["Lat"], best_match["Lon"])
                 ctx.Context["POIDISTANCE"]=dist
                 ctx.Context["POIBEARING"]=bearing
@@ -976,9 +1064,11 @@ LLM_CONFIDENT = 0.7
 # This many words left unexplained by the match make it unsure ("che tempo fa domani" -> autopilot)
 LLM_LEFTOVER_MAX = 2
 # Components whose GET takes a name or code from the leftover words ("trova aeroporto perugia")
-ARGUMENT_COMPONENTS = ("airfields",)
+ARGUMENT_COMPONENTS = ("airfields", "radio")
 # Actions the LLM never takes over: /v1/ask only answers, and a spoken reply could sound like it acted
 LLM_FORBIDDEN_ACTIONS = ("SET", "DEL")
+# Components that act on a SET or DEL: one of their keyword words must be in the sentence
+ORDER_COMPONENTS = ("autopilot", "timers", "display")
 
 
 def handle_utterance(raw_text: str, ctx: SessionContext, config: Dict[str, Any],
@@ -1105,12 +1195,28 @@ def _route(raw_text: str, ctx: SessionContext, config: Dict[str, Any],
                         leftover=leftover_words(remove_skip_words(after_wake, skip_words), component, parameter,
                                                 action_phrase, config) if component else [])
 
-    ctx.Context["last_component"] = component
-    ctx.Context["last_parameter"] = parameter
     ctx.Context["last_wwword"] = wwword
     # An RB-01 display named on its voice page ("primario", "secondario", "display") ignores commands
     # whose target differs: display_targets maps a translated wake word ("primary") to that name
     ctx.Context["last_target"] = config.get('display_targets', {}).get(wwword, wwword)
+
+    # An order never takes its object from the sentence before: "avvia" after a question about the
+    # destination engaged the autopilot. The keyword match is fuzzy, so starting and stopping also
+    # needs a keyword word in this sentence. The topic stays as it was
+    if action in ("SET", "DEL") and parameter and (
+            from_context or (component in ORDER_COMPONENTS
+                             and keyword_word_position(spoken_words(raw_text, config), component, config, parameter) < 0)):
+        print(f"{action} without its object: {component}::{parameter} not taken")
+        nlu["route"] = "didnotget"
+        return config['answers']['didnotget']
+
+    if component == "radio" and action != "DEL":
+        # A question reads, an order writes; when it is not clear, read
+        action = "SET" if is_radio_order(raw_text, config) else "GET"
+        nlu["action"]["value"] = action
+
+    ctx.Context["last_component"] = component
+    ctx.Context["last_parameter"] = parameter
 
     print(f"{component}::{parameter}")
 
@@ -1142,9 +1248,20 @@ def _route(raw_text: str, ctx: SessionContext, config: Dict[str, Any],
     base_url = config['base_url'].rstrip('/').rstrip('/')
     url = base_url + endpoint_cfg['path']
 
-    resp = requests.get(url, timeout=60.0)
-    resp.raise_for_status()
-    data = resp.json()
+    if endpoint_cfg['path'] == SITUATION_PATH:
+        flight = read_flight_data(base_url)
+        # json_path is the field, or "" when the template names several
+        fields = [endpoint_cfg['json_path']] if endpoint_cfg['json_path'] else \
+            [name for _, name, _, _ in string.Formatter().parse(endpoint_cfg['reply_template']) if name]
+        missing = [f for f in fields if not flight.is_available(f)]
+        if missing:
+            print(f"Not available: {missing}")
+            return not_available(config)
+        data = flight.situation
+    else:
+        resp = requests.get(url, timeout=60.0)
+        resp.raise_for_status()
+        data = resp.json()
     values_dict = extract_json_path(data, endpoint_cfg['json_path'])
     if endpoint_cfg['method'] != "" and hasattr(valueHelper,endpoint_cfg['method']):
         method = getattr(valueHelper,endpoint_cfg['method'])

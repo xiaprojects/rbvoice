@@ -52,6 +52,20 @@ Bridge values are floats. rbvoice reads any value of 0.5 or more as on.
   setting meanwhile. If the case file default is `false` and the RB-01 cannot be reached, rbvoice
   hears nothing until the bridge comes back and a trigger arrives.
 
+## Questions, orders and missing data
+
+- **Flight values.** A value that is missing, a "no data" number or older than 3 seconds is answered
+  with "not available" (`answers.notAvailable`), never with the number. GPS values need a fix. The
+  track also needs 5 knots. A barometric altitude that RB-01 only estimates from the traffic counts as
+  missing. The rules are in `flightdata.py`. Engine values are not checked yet: RB-01 gives no age for
+  them, and a sensor that never sent reads 0.
+- **Radio.** A question only reads. "Which frequency is set" tells the active and the standby
+  frequency; "the frequency of Perugia Approach" tells the one in the list. The standby is written only
+  by an order: a verb of `actions.SET` or of the radio's `order_words`, before the word "frequency",
+  with no question word and no negation. When it is not clear, rbvoice reads.
+- **Orders need their object.** "Start" or "stop" alone does nothing, whatever the last question was
+  about: say "stop autopilot" or "start the timer". A question can still follow the last topic.
+
 ## On the RB-01
 
 The Voice page (`web/RB-01/plates/voice.html`) has two buttons:

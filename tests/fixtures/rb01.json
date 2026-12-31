@@ -74,6 +74,9 @@
   "GPSVerticalAccuracy": 2.8,
   "GPSVerticalSpeed": 0
  },
+ "/getStatus": {
+  "UptimeClock": "0001-01-01T00:08:44.8Z"
+ },
  "/getTraffic": [
   {
    "Icao_addr": 5055312,

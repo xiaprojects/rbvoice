@@ -105,6 +105,10 @@ def extractCommandsFromConfig(CONFIG, commands):
                     for k in kw.keys():
                         if isinstance(k, str):
                             commands.append(k)
+            # The verbs that set the radio, and the words about its state ("impostata")
+            if isinstance(comp_data, dict):
+                for key in ('order_words', 'state_words'):
+                    commands.extend(w for w in comp_data.get(key, []) if isinstance(w, str))
 
     return commands
 

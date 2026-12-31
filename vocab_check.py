@@ -89,6 +89,11 @@ def check(config, vocabulary):
                 if w not in produced:
                     problems.append(f"keyword '{kw}' ({comp_name}): '{w}' not in vocabulary and no alias produces it")
 
+        for key in ('order_words', 'state_words'):
+            for phrase in comp.get(key, []):
+                for w in missing(phrase, vocabulary):
+                    problems.append(f"{key} '{phrase}' ({comp_name}): '{w}' not in vocabulary")
+
     try:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         from assistant import SPELLING_ALPHABET
